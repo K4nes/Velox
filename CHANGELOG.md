@@ -8,6 +8,16 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+### Fixed
+
+- The AppImage ships a desktop entry the release baseline accepts. `Version=1.5` is newer
+  than the `desktop-file-utils` 0.26 on the Ubuntu 22.04 runner, which rejected it after the
+  build, so the 0.4.0 tag produced no Linux artifact. The entry states 1.4, and the tag job
+  validates the generated entry before the build instead of only the copy inside the AppDir
+  afterwards.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added
@@ -301,7 +311,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/K4nes/Velox/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/K4nes/Velox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/K4nes/Velox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/K4nes/Velox/compare/v0.1.2...v0.2.0
