@@ -69,6 +69,33 @@ test('a dependency the manifest dropped is refused', () => {
   ])
 })
 
+test('a lock one version behind the manifest is refused', () => {
+  const { manifest, lock } = agreed()
+  manifest.version = '0.4.0'
+  lock.version = '0.3.0'
+  lock.packages[''].version = '0.3.0'
+
+  assert.deepEqual(diffLock({ manifest, lock }), [
+    'version: package.json is 0.4.0 and the lock is 0.3.0',
+    'version: package.json is 0.4.0 and the root package entry is 0.3.0',
+  ])
+})
+
+test('a lock whose root entry alone is stale is refused', () => {
+  const { manifest, lock } = agreed()
+  manifest.version = '0.4.0'
+  lock.version = '0.4.0'
+  lock.packages[''].version = '0.3.0'
+
+  assert.deepEqual(diffLock({ manifest, lock }), [
+    'version: package.json is 0.4.0 and the root package entry is 0.3.0',
+  ])
+})
+
+test('a manifest with no version skips the version rule', () => {
+  assert.deepEqual(diffLock(agreed()), [])
+})
+
 test('the repo as it stands passes the command', () => {
   assert.match(
     execFileSync('node', ['scripts/check-lockfile.mjs'], { cwd: ROOT, encoding: 'utf8' }),
@@ -89,5 +116,21 @@ test('the command refuses a manifest the lock does not cover', () => {
         stdio: 'pipe',
       }),
     /is in package\.json and not in the lock/,
+  )
+})
+
+test('the command refuses a lock the previous release left behind', () => {
+  const paths = writePair({
+    manifest: { version: '0.4.0' },
+    lock: { version: '0.3.0', packages: { '': { version: '0.3.0' } } },
+  })
+
+  assert.throws(
+    () =>
+      execFileSync('node', ['scripts/check-lockfile.mjs', paths.manifestPath, paths.lockPath], {
+        cwd: ROOT,
+        stdio: 'pipe',
+      }),
+    /version: package\.json is 0\.4\.0 and the lock is 0\.3\.0/,
   )
 })

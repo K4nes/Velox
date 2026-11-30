@@ -62,7 +62,8 @@ Cheapest check that settles the change, in order:
    Both guard the local toolchain, so an empty `node_modules` fails here instead of
    passing against a global `tsc`.
 3. `npm run build`
-4. `npm run test:release` — the release manifest, signature and lockfile logic, the page-state
+4. `npm run test:release` — the release manifest, signature and lockfile logic, the changelog
+   section check, the page-state
    store and the pure formatters, in `scripts/`.
 5. `npm run test:e2e` — the whole mocked suite. While iterating, narrow it: `npx e2e run
    tests/<feature>/<file>.e2e.ts` for one file, add `--grep "<title>"` for one test, and
@@ -79,7 +80,8 @@ Cheapest check that settles the change, in order:
 
 CI runs the same ladder, plus `node scripts/check-command-table.mjs`,
 `node scripts/check-version-literal.mjs`, `node scripts/check-collection-label.mjs`,
-`node scripts/check-lockfile.mjs`, `node scripts/check-workflow-secrets.mjs`,
+`node scripts/check-lockfile.mjs`, `node scripts/check-changelog-section.mjs`,
+`node scripts/check-workflow-secrets.mjs`,
 `node scripts/check-workflow-width.mjs`, `node scripts/check-commit-message.mjs` and the PR
 title check, and gates `cargo fmt --check` and `cargo clippy -D warnings` for the crate, which
 settle style rather than behaviour.

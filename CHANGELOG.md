@@ -8,6 +8,8 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 
 - A Linux AppImage build and release path. `npm run build:desktop` produces
@@ -45,6 +47,12 @@ come from the Conventional Commit history (`COMMIT.md`).
   request so an ERC-1155 edition mints on its own. Changing the token clears the earlier
   verdict and prepared calldata, an ERC-721 task sends no token, and an OpenSea task gains
   no field ([#123]).
+- Start Mint sends a Scatter mint: the build Check probed becomes the transaction on each
+  selected wallet, an ERC-721 collection mints with no token field, and a list Velox
+  cannot price is refused before any wallet signs ([#122]).
+- The installed window may call `api.scatter.art`, so a Scatter collection and its mint
+  lists load in the packaged app as they do in the browser. The policy names that host
+  and leaves every other directive unchanged ([#151]).
 
 ### Changed
 
@@ -58,6 +66,15 @@ come from the Conventional Commit history (`COMMIT.md`).
 - The Mint summary names the scope of every row: quantity per wallet, unit price, total
   NFTs with the wallet count, and estimated cost. Unit size multiplies the NFT total
   ([#124]).
+- The five read-only collection fields (Bulk Sell, Instant Sell, PnL card, Portfolio,
+  Transfer) answer a `scatter.art` URL with "Scatter is mint-only in Velox — mint it from
+  the Mint page." instead of failing a provider read, and their label reads `Collection
+  URL` without naming a provider. The two Mint cards keep both names, because both work
+  there ([#131]).
+- The repository gate is one command. `npm run verify` runs the checks, the build, the
+  release unit tests and the browser suite; a worktree behind its upstream fails it, and
+  the build, the release scripts and the browser suite refuse to start without a local
+  install. The release runbook now lives in `RELEASES.md`.
 
 ### Removed
 
@@ -100,6 +117,21 @@ come from the Conventional Commit history (`COMMIT.md`).
   webview denies the new window a `target="_blank"` anchor asks for, so the Tx Hash link,
   the OpenSea link beside a Bulk Sell order hash and the Portfolio token links now hand
   their URL to the OS through the opener plugin; the browser lane keeps opening a new tab.
+- An armed mint survives a route change: the schedule runs from module scope, so leaving
+  the page no longer cancels it. A stage retires only while a broadcast can still land, so
+  a reverted or replaced receipt frees it for Check and Start, receipts read the
+  nonce-slot replacement hint, and stage liveness follows chain time rather than the tab's
+  clock ([#156]).
+- A provider restored after a delete survives its next Save: the tombstone clears once the
+  loader sees the row back, and a Save the race suppresses reports it and drops the draft.
+  Wallet-profile tiles count unique lowercased addresses and note a row repeated across
+  folders, an imported key is matched by its normalised form instead of duplicating a
+  checksummed row, an API key copies through the in-app clipboard command, and a backup
+  download names the file it started ([#162]).
+- The Linux app relaunches into the version it just installed, because the window may now
+  call the process restart the updater asks for, and its desktop entry is named after the
+  GTK application id, so the application menu, the updater and the running window agree
+  ([#152], [#155]).
 
 ## [0.3.0] - 2026-11-14
 
@@ -269,7 +301,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/K4nes/Velox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/K4nes/Velox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/K4nes/Velox/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/K4nes/velox/compare/v0.1.1...v0.1.2
@@ -307,3 +340,11 @@ consolidated into a single entry.
 [#120]: https://github.com/K4nes/Velox/pull/120
 [#123]: https://github.com/K4nes/Velox/issues/123
 [#124]: https://github.com/K4nes/Velox/issues/124
+[#121]: https://github.com/K4nes/Velox/issues/121
+[#122]: https://github.com/K4nes/Velox/issues/122
+[#131]: https://github.com/K4nes/Velox/pull/131
+[#151]: https://github.com/K4nes/Velox/pull/151
+[#152]: https://github.com/K4nes/Velox/pull/152
+[#155]: https://github.com/K4nes/Velox/pull/155
+[#156]: https://github.com/K4nes/Velox/pull/156
+[#162]: https://github.com/K4nes/Velox/pull/162
