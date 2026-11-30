@@ -8,6 +8,22 @@ export function diffLock({ manifest, lock }) {
   const root = lock.packages?.[''] ?? {}
   const problems = []
 
+  // `npm ci` accepts a lock whose root version disagrees with the manifest, so a
+  // forgotten bump ships a lock describing another version and nothing else says
+  // so. Both places npm reads are compared.
+  if (manifest.version !== undefined) {
+    for (const [where, held] of [
+      ['the lock', lock.version],
+      ['the root package entry', root.version],
+    ]) {
+      if (held !== manifest.version) {
+        problems.push(
+          `version: package.json is ${manifest.version} and ${where} is ${held ?? 'absent'}`
+        )
+      }
+    }
+  }
+
   for (const kind of KINDS) {
     const declared = manifest[kind] ?? {}
     const locked = root[kind] ?? {}

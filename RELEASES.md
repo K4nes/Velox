@@ -24,6 +24,10 @@ git push origin v0.1.0
 Annotated tags, never lightweight. A pushed tag is never moved or deleted: fix forward
 with the next patch version.
 
+`npm run verify` refuses a bump whose lock still holds the old version, and one whose
+CHANGELOG has no section for the new one. Both release scripts read the draft body from
+that section, so without it the tag job fails after it has already spent its build.
+
 ### Desktop releases
 
 Windows and Linux share the updater key and `src-tauri/tauri.release.conf.json`, which
