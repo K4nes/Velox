@@ -152,6 +152,14 @@ jobs:
 
       - run: npm ci
 
+      # The entry is generated from a template, so its validator runs before the
+      # twenty-minute build. The 0.4.0 job failed here, post-build.
+      - name: validate the desktop entry template
+        run: |
+          node scripts/linux-desktop.mjs
+          desktop-file-validate \
+            src-tauri/target/linux/com.k4nes.velox.desktop
+
       - name: check the tag against the package version
         run: |
           version=$(node -p "require('./package.json').version")

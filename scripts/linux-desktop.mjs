@@ -7,13 +7,21 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const ROOT = join(import.meta.dirname, '..')
 const OUT = join(ROOT, 'src-tauri', 'target', 'linux')
-const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-const date = new Date().toISOString().slice(0, 10)
 
-const desktop = `[Desktop Entry]
+export const DESKTOP_ENTRY = 'com.k4nes.velox.desktop'
+
+// The Desktop Entry Specification is at 1.5, but the validator on the release
+// baseline is not: Ubuntu 22.04 ships desktop-file-utils 0.26, which knows up to
+// 1.4 and failed the 0.4.0 job with `value "1.5" ... is not a known version`.
+// 1.4 accepts every key this entry uses and every baseline accepts 1.4.
+export const DESKTOP_SPEC_VERSION = '1.4'
+
+export function desktopEntry({ version }) {
+  return `[Desktop Entry]
 Categories=Office;Finance;
 Comment=NFT Desktop App Console
 Exec=Velox
@@ -25,12 +33,14 @@ StartupNotify=true
 StartupWMClass=Velox
 Terminal=false
 Type=Application
-Version=1.5
+Version=${DESKTOP_SPEC_VERSION}
 X-AppImage-Name=Velox
 X-AppImage-Version=${version}
 `
+}
 
-const metainfo = `<?xml version="1.0" encoding="UTF-8"?>
+export function appStreamMetadata({ version, date }) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>com.k4nes.velox</id>
   <metadata_license>CC0-1.0</metadata_license>
@@ -40,7 +50,7 @@ const metainfo = `<?xml version="1.0" encoding="UTF-8"?>
   <description>
     <p>Velox is an operator console for NFT work across stored EVM wallets: mint, PnL, portfolio, bulk sell, instant sell, transfer and swap.</p>
   </description>
-  <launchable type="desktop-id">com.k4nes.velox.desktop</launchable>
+  <launchable type="desktop-id">${DESKTOP_ENTRY}</launchable>
   <provides>
     <binary>Velox</binary>
   </provides>
@@ -58,8 +68,19 @@ const metainfo = `<?xml version="1.0" encoding="UTF-8"?>
   </releases>
 </component>
 `
+}
 
-mkdirSync(OUT, { recursive: true })
-writeFileSync(join(OUT, 'com.k4nes.velox.desktop'), desktop)
-writeFileSync(join(OUT, 'com.k4nes.velox.metainfo.xml'), metainfo)
-console.log(`wrote Linux desktop metadata for Velox ${version}`)
+function main() {
+  const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  const date = new Date().toISOString().slice(0, 10)
+
+  mkdirSync(OUT, { recursive: true })
+  writeFileSync(join(OUT, DESKTOP_ENTRY), desktopEntry({ version }))
+  writeFileSync(
+    join(OUT, 'com.k4nes.velox.metainfo.xml'),
+    appStreamMetadata({ version, date })
+  )
+  console.log(`wrote Linux desktop metadata for Velox ${version}`)
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main()
