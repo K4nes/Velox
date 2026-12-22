@@ -8,6 +8,14 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-23
+
+### Fixed
+
+- The first launch after an in-app update retries the IndexedDB open while
+  WebKitGTK still holds the database in the exiting process, instead of landing
+  on the wallet storage error.
+
 ## [0.4.2] - 2026-12-23
 
 ### Added
@@ -321,7 +329,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/K4nes/Velox/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/K4nes/Velox/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/K4nes/Velox/compare/9f32d71...v0.4.1
 [0.4.0]: https://github.com/K4nes/Velox/compare/v0.3.0...9f32d71

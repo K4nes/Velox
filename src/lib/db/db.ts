@@ -9,6 +9,12 @@ export type StoreName =
 
 const DB_NAME = 'velox'
 const DB_VERSION = 7
+// WebKitGTK fails the open with this message while another process still holds
+// the database, as the updater's relaunch does when it spawns the new app
+// before the old one exits. Retry briefly so the first launch after an update
+// does not land on the storage error.
+const IDB_OPEN_ATTEMPTS = 5
+const IDB_OPEN_RETRY_MS = 150
 
 let dbPromise: Promise<IDBDatabase> | undefined
 
@@ -17,7 +23,42 @@ export function openDb(): Promise<IDBDatabase> {
     return dbPromise
   }
 
-  const promise = new Promise<IDBDatabase>((resolve, reject) => {
+  const promise = openWithRetry()
+
+  // A rejected open would otherwise be memoised forever and every later call
+  // would inherit the same failure.
+  void promise.catch(() => {
+    dbPromise = undefined
+  })
+  dbPromise = promise
+
+  return promise
+}
+
+async function openWithRetry(): Promise<IDBDatabase> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await openOnce()
+    } catch (error) {
+      if (attempt >= IDB_OPEN_ATTEMPTS || !isProcessLockedError(error)) {
+        throw error
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, IDB_OPEN_RETRY_MS * 2 ** (attempt - 1))
+      )
+    }
+  }
+}
+
+function isProcessLockedError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /Unable to establish IDB database file/i.test(error.message)
+  )
+}
+
+function openOnce(): Promise<IDBDatabase> {
+  return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
 
     request.onupgradeneeded = (event) => {
@@ -88,15 +129,6 @@ export function openDb(): Promise<IDBDatabase> {
       resolve(db)
     }
   })
-
-  // A rejected open would otherwise be memoised forever and every later call
-  // would inherit the same failure.
-  void promise.catch(() => {
-    dbPromise = undefined
-  })
-  dbPromise = promise
-
-  return promise
 }
 
 function readRequest<T>(request: IDBRequest<T>): Promise<T> {
