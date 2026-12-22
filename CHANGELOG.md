@@ -8,6 +8,17 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-23
+
+### Fixed
+
+- The Linux AppImage builds on Ubuntu 24.04 with WebKitGTK 2.52, so it opens
+  the IndexedDB metadata version 2 that WebKitGTK 2.54 writes. The 0.4.1 to
+  0.4.3 AppImages bundled WebKitGTK 2.50, which rejects that database with
+  "Unable to establish IDB database file". A profile written by a 2.54 build,
+  such as a local CachyOS build, needs 0.4.4. The Linux baseline is now Ubuntu
+  24.04 or Debian 13.
+
 ## [0.4.3] - 2026-12-23
 
 ### Fixed
@@ -329,7 +340,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/K4nes/Velox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/K4nes/Velox/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/K4nes/Velox/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/K4nes/Velox/compare/9f32d71...v0.4.1
