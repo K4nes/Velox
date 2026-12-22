@@ -12,7 +12,35 @@ permissions:
 
 jobs:
   draft:
+    # Open the draft first so the Windows and Linux jobs upload in parallel
+    # instead of the Linux job waiting for the whole Windows build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: open the empty draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs'
+            import { releaseNotes } from './scripts/latest-json.mjs'
+            const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+            const log = readFileSync('CHANGELOG.md', 'utf8')
+            process.stdout.write(releaseNotes(log, pkg.version))
+          " > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Velox $GITHUB_REF_NAME" --notes-file notes.md
+
+  windows:
     # The installer builds on Windows, matching the local desktop build.
+    needs: draft
     runs-on: windows-latest
     # Every signing secret belongs to the step that reads it, so `npm ci` and
     # the plain checks never see one.
@@ -103,9 +131,9 @@ jobs:
             Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       # The script runs the pinned CLI from `node_modules`, not a global one,
-      # refuses a missing key, re-checks the bytes on disk and opens the draft.
-      # `--draft` is what keeps the updater from seeing this version.
-      - name: build the installer, sign it and open the draft release
+      # refuses a missing key and re-checks the bytes on disk before uploading
+      # to the draft. `--draft` keeps the updater from seeing this version.
+      - name: build the installer, sign it and upload it to the draft
         env:
           GH_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
