@@ -79,3 +79,52 @@ test('the chain selector offers Ink', async ({ app, browser, screen }) => {
   await screen.getByRole('combobox', { name: 'Chain' }).click()
   await expect(screen.getByRole('option', { name: 'Ink' })).toBeVisible()
 })
+
+test('a transient IndexedDB lock at launch retries instead of failing', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Retry Folder')
+  const wallet = walletRow({
+    label: 'retry-wallet',
+    privateKey: generatePrivateKey(),
+    folderId: folder.id,
+  })
+
+  await mockRpc(browser, { url: PUBLIC_RPC, balance: ONE_ETH })
+  await app.open('/wallet-profiles')
+  await seedVelox(browser, { folders: [folder], wallets: [wallet] })
+
+  // WebKitGTK reports this while the previous app process still holds the
+  // database after an updater relaunch; the first open fails and the next one
+  // is allowed through.
+  await browser.addInitScript(() => {
+    const original = indexedDB.open.bind(indexedDB)
+    let locked = true
+    const factory = indexedDB as unknown as {
+      open: (name: string, version?: number) => IDBOpenDBRequest
+    }
+    factory.open = (name, version) => {
+      if (locked) {
+        locked = false
+        const request = {} as IDBOpenDBRequest
+        Object.defineProperty(request, 'error', {
+          configurable: true,
+          value: new DOMException(
+            'Unable to establish IDB database file',
+            'UnknownError'
+          ),
+        })
+        setTimeout(() => request.onerror?.(new Event('error')), 0)
+        return request
+      }
+      return original(name, version)
+    }
+  })
+
+  await app.open('/wallet-profiles')
+
+  await expect(screen.getByText('retry-wallet')).toBeVisible()
+  await expect(screen.getByText(/Wallet storage error/)).toHaveCount(0)
+})
