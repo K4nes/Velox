@@ -57,6 +57,19 @@ export const chains = [
     explorerUrl: 'https://apescan.io',
     wrappedNative: '',
   },
+  {
+    slug: 'ink',
+    chainId: 57073,
+    name: 'Ink',
+    currency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    blockTimeMs: 1_000,
+    rpcUrl: 'https://rpc-gel.inkonchain.com',
+    // The explorer's /api/v2 answers a Cloudflare challenge to a bare fetch,
+    // so PnL cannot read Ink's transfers; the chain stays signable without it.
+    explorerApi: '',
+    explorerUrl: 'https://explorer.inkonchain.com',
+    wrappedNative: '0x4200000000000000000000000000000000000006',
+  },
 ] as const satisfies readonly ChainEntry[]
 
 export type ChainSlug = (typeof chains)[number]['slug']

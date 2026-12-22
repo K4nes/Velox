@@ -212,3 +212,77 @@ test('page state survives a round trip through another page', async ({
   await expect(screen.getByText('1 of 1 done')).toBeVisible()
   expect(rpc.count('eth_sendRawTransaction')).toBe(1)
 })
+
+test('Ink routes a swap quote through Relay', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await mockRpc(browser, {
+    url: /rpc-gel\.inkonchain\.com/,
+    chainId: '0xdef1',
+    balance: `0x${BALANCE.toString(16)}`,
+  })
+
+  let quoted: { originChainId?: number; destinationChainId?: number } = {}
+  await browser.route('**/api.relay.link/quote/v2', async (route) => {
+    quoted = JSON.parse(route.request.postData ?? '{}')
+    await route.fulfill({
+      status: 200,
+      json: {
+        requestId: 'e2e-swap-ink',
+        details: {
+          operation: 'swap',
+          currencyOut: {
+            amount: '100000000000000000',
+            minimumAmount: '99000000000000000',
+          },
+        },
+        steps: [
+          {
+            kind: 'transaction',
+            id: 'deposit',
+            items: [
+              {
+                data: {
+                  to: '0x4cd00e387622c35bddb9b4c962c136462338bc31',
+                  data: '0x1234',
+                  value: '0',
+                  chainId: 57073,
+                },
+                check: {},
+              },
+            ],
+          },
+        ],
+      },
+    })
+  })
+
+  const folder = walletFolder('Ink Swap')
+  const [wallet] = mintWallets(1, folder.id)
+  if (!wallet) throw new Error('mintWallets(1) returned no wallet')
+
+  await app.open('/swap')
+  await seedVelox(browser, { folders: [folder], wallets: [wallet] })
+  await app.open('/swap')
+
+  await screen.getByRole('combobox', { name: 'Origin chain' }).click()
+  await screen.getByRole('option', { name: 'Ink' }).click()
+  await screen.getByRole('combobox', { name: 'Destination chain' }).click()
+  await screen.getByRole('option', { name: 'Base' }).click()
+
+  await screen
+    .getByRole('button', { name: /Select wallets \(\d+ selected\)/ })
+    .click()
+  await screen
+    .getByRole('checkbox', { name: `Select all in ${folder.name}` })
+    .click()
+  await browser.keyboard.press('Escape')
+  await screen.getByLabel(`Amount for ${wallet.label}`).fill('0.1')
+
+  await expect(screen.getByText('ETH → ETH · Ink → Base')).toBeVisible()
+  await expect(screen.getByText(/^≈ 0\.1 ETH$/)).toBeVisible()
+  expect(quoted.originChainId).toBe(57073)
+  expect(quoted.destinationChainId).toBe(8453)
+})

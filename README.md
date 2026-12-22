@@ -108,7 +108,7 @@ app to carry wallets, folders, connections and PnL records across.
 | Wallet Profiles | `/wallet-profiles` | Imports and groups wallets into folders, and picks the active chain. |
 | Settings | `/settings` | Provider connections: OpenSea and CoinMarketCap credentials, and Alchemy or Ankr RPC keys per chain. Exports and imports the wallets, folders, connections and PnL records as one JSON file. |
 
-Chains: Ethereum, Base, Robinhood Chain, ApeChain (`src/config/chains.ts`).
+Chains: Ethereum, Base, Robinhood Chain, ApeChain, Ink (`src/config/chains.ts`).
 
 ## Configuration
 
