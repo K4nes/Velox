@@ -17,6 +17,7 @@ const providerEndpoints: Record<
     base: 'https://base-mainnet.g.alchemy.com/v2/{key}',
     robinhood: 'https://robinhood-mainnet.g.alchemy.com/v2/{key}',
     ape_chain: 'https://apechain-mainnet.g.alchemy.com/v2/{key}',
+    ink: 'https://ink-mainnet.g.alchemy.com/v2/{key}',
   },
   ankr: {
     ethereum: 'https://rpc.ankr.com/eth/{key}',

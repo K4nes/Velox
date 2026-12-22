@@ -23,3 +23,24 @@ test('settings offers only the built-in RPC providers', async ({
   ).toHaveCount(0)
   await expect(screen.getByLabel('Provider name')).toHaveCount(0)
 })
+
+test('only Alchemy offers an Ink endpoint', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await browser.route('**/api.iconify.design/**', async (route) => {
+    await route.fulfill({ status: 200, body: '' })
+  })
+
+  await app.open('/settings')
+
+  await screen.getByRole('button', { name: /Alchemy/ }).click()
+  await screen.getByRole('button', { name: 'Add endpoint' }).click()
+  await expect(screen.getByRole('button', { name: 'Ink' })).toBeVisible()
+  await browser.keyboard.press('Escape')
+
+  await screen.getByRole('button', { name: /Ankr/ }).click()
+  await screen.getByRole('button', { name: 'Add endpoint' }).click()
+  await expect(screen.getByRole('button', { name: 'Ink' })).toHaveCount(0)
+})

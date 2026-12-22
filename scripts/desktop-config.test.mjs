@@ -40,6 +40,7 @@ test('connect-src stays on the configured providers, not every https host', () =
     'https://api.relay.link',
     'https://*.alchemy.com',
     'https://rpc.ankr.com',
+    'https://rpc-gel.inkonchain.com',
   ]) {
     assert.ok(connect.includes(source), `connect-src is missing ${source}`)
   }

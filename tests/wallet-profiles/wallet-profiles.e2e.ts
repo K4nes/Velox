@@ -62,3 +62,20 @@ test('importing a key already stored under a checksummed address skips it', asyn
   const rows = await browser.evaluate(countVeloxRows, 'wallets')
   expect(rows).toBe(1)
 })
+
+test('the chain selector offers Ink', async ({ app, browser, screen }) => {
+  const folder = walletFolder('Ink Folder')
+  const wallet = walletRow({
+    label: 'ink-wallet',
+    privateKey: generatePrivateKey(),
+    folderId: folder.id,
+  })
+
+  await mockRpc(browser, { url: PUBLIC_RPC, balance: ONE_ETH })
+  await app.open('/wallet-profiles')
+  await seedVelox(browser, { folders: [folder], wallets: [wallet] })
+  await app.open('/wallet-profiles')
+
+  await screen.getByRole('combobox', { name: 'Chain' }).click()
+  await expect(screen.getByRole('option', { name: 'Ink' })).toBeVisible()
+})
