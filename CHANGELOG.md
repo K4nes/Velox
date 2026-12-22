@@ -8,6 +8,16 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-23
+
+### Added
+
+- Ink (chain 57073) is a supported chain: wallet balances, transfer, listings,
+  offers, swap through Relay and mint all accept it, with the public Gelato RPC
+  as the fallback and an Alchemy endpoint template in Settings. Ankr serves no
+  Ink endpoint. PnL is unavailable on Ink because the Blockscout API sits behind
+  a Cloudflare challenge.
+
 ## [0.4.1] - 2026-12-01
 
 ### Fixed
@@ -311,7 +321,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/K4nes/Velox/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/K4nes/Velox/compare/9f32d71...v0.4.1
 [0.4.0]: https://github.com/K4nes/Velox/compare/v0.3.0...9f32d71
 [0.3.0]: https://github.com/K4nes/Velox/compare/v0.2.0...v0.3.0
