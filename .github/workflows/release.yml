@@ -115,10 +115,11 @@ jobs:
         run: npm run release:desktop -- --draft
 
   linux:
-    # Ubuntu 22.04 is the compatibility baseline: glibc 2.35 and WebKitGTK
-    # 4.1. The AppImage it builds runs on 22.04+ and newer GUI distros.
+    # Ubuntu 24.04 is the compatibility baseline: glibc 2.39 and WebKitGTK
+    # 2.52, whose IndexedDB metadata version 2 matches what 2.54 writes.
+    # The AppImage it builds runs on 24.04+ and newer GUI distros.
     needs: draft
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

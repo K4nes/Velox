@@ -16,7 +16,7 @@ function readJson(path) {
 }
 
 test('the entry states a spec version the release baseline accepts', () => {
-  // Ubuntu 22.04 validates with desktop-file-utils 0.26, which knows up to 1.4.
+  // desktop-file-utils 0.26, on older hosts, knows up to 1.4.
   assert.match(desktopEntry({ version: '0.4.1' }), /^Version=1\.[0-4]$/m)
   assert.equal(DESKTOP_SPEC_VERSION, '1.4')
 })

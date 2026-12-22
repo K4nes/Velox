@@ -41,7 +41,7 @@ and in the web lane they stay as routes on the dev server.
 ## Requirements
 
 - Windows or Linux x86_64, for the installed app. The Windows installer builds for x64;
-  the Linux AppImage targets Ubuntu 22.04+/Debian 12+ and needs FUSE2 at runtime.
+  the Linux AppImage targets Ubuntu 24.04+/Debian 13+ and needs FUSE2 at runtime.
 - Node `^20.19` or `>=22.12` (the engine range Vite 8 declares) and npm, for the dev server
   and for building.
 - Network access to OpenSea, Relay, CoinMarketCap, Alchemy and Ankr.
@@ -237,11 +237,13 @@ executable and run it directly. It needs FUSE2 on the host, or
 `~/.local/share/com.k4nes.velox`; deleting the AppImage does not delete that folder.
 
 A build on CachyOS/Arch is for local iteration. The portable AppImage is built on Ubuntu
-22.04 in `.github/workflows/release.yml`, because glibc cannot be bundled and the AppImage
-carries the build host's WebKitGTK/GTK libraries. One baseline build runs on Ubuntu
-22.04+, Debian 12+, Fedora, CachyOS and other x86_64 GUI distros; it does not run on Ubuntu
-20.04/Debian 11. `npm run release:linux` refuses any host other than Ubuntu 22.04 or Debian
-12; `VELOX_ALLOW_NON_BASELINE=1` bypasses that only for a deliberate local test.
+24.04 in `.github/workflows/release.yml`, because glibc cannot be bundled and the AppImage
+carries the build host's WebKitGTK/GTK libraries. Ubuntu 24.04 and Debian 13 carry
+WebKitGTK 2.52, which reads the IndexedDB metadata version 2 that newer WebKit writes. One
+baseline build runs on Ubuntu 24.04+, Debian 13+, Fedora, CachyOS and other x86_64 GUI
+distros; it does not run on Ubuntu 22.04/Debian 12. `npm run release:linux` refuses any
+host other than Ubuntu 24.04 or Debian 13; `VELOX_ALLOW_NON_BASELINE=1` bypasses that only
+for a deliberate local test.
 
 The release script signs the AppImage with the updater key, reads `X-AppImage-Version` from
 the artifact, verifies it, and writes `latest-linux.json` beside the AppImage. The Linux
@@ -286,7 +288,7 @@ Only the public key is committed. Never copy, print or commit the private key;
 2. Merge the change to `main`, tag the merged commit with an annotated `vX.Y.Z` tag, and
    push the tag. `.github/workflows/release.yml` builds the Windows installer, signs it,
    writes `latest.json`, and opens a **draft** release. The Linux job then builds the
-   portable AppImage on `ubuntu-22.04`, signs it, writes `latest-linux.json`, and uploads
+   portable AppImage on `ubuntu-24.04`, signs it, writes `latest-linux.json`, and uploads
    those three files to the same draft. The tag must equal `v` plus the package version,
    because both manifests point at `releases/download/v<version>/`.
 3. Publish the draft once the Windows and Linux assets are attached. A draft is not served
@@ -302,7 +304,7 @@ To build a release on your own machine instead:
   `src-tauri/target/release/bundle/nsis/` and prints the commands that tag, push and open
   the draft. Add `-- --draft` to open that draft from the script instead, or `-- --dry-run`
   to see its command before anything builds.
-- Linux: run `npm run release:linux` on Ubuntu 22.04 or Debian 12 with
+- Linux: run `npm run release:linux` on Ubuntu 24.04 or Debian 13 with
   `TAURI_SIGNING_PRIVATE_KEY` set. It writes the AppImage, its `.sig` and
   `latest-linux.json` into `src-tauri/target/release/bundle/appimage/` and prints the
   upload command. Add `-- --dry-run` to print the paths and endpoint without building. On
@@ -330,7 +332,7 @@ its password, and when an import does not produce a thumbprint, so a half-config
 cannot ship unsigned artifacts. Set the repository variable `VELOX_REQUIRE_AUTHENTICODE` to
 `true` once a certificate identity is chosen: the job then also fails when
 `WINDOWS_CERTIFICATE` is absent. The Linux job fails when the updater key is missing, the
-tag disagrees with `package.json`, or the build host is not Ubuntu 22.04 or Debian 12; a
+tag disagrees with `package.json`, or the build host is not Ubuntu 24.04 or Debian 13; a
 failed Linux job leaves the Windows draft unpublished.
 
 An installed copy checks its endpoint on launch. Windows uses
