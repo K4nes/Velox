@@ -26,3 +26,16 @@ export function draftReleaseCommand({ version, bundleDir, notes }) {
     join(bundleDir, 'latest.json'),
   ]
 }
+
+export function uploadReleaseCommand({ version, bundleDir }) {
+  const installer = join(bundleDir, installerName(version))
+  return [
+    'release',
+    'upload',
+    `v${version}`,
+    installer,
+    `${installer}.sig`,
+    join(bundleDir, 'latest.json'),
+    '--clobber',
+  ]
+}

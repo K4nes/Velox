@@ -286,11 +286,11 @@ Only the public key is committed. Never copy, print or commit the private key;
    `## [x.y.z] - YYYY-MM-DD` section and bump `package.json`. The version and the notes are
    read from those two files.
 2. Merge the change to `main`, tag the merged commit with an annotated `vX.Y.Z` tag, and
-   push the tag. `.github/workflows/release.yml` builds the Windows installer, signs it,
-   writes `latest.json`, and opens a **draft** release. The Linux job then builds the
-   portable AppImage on `ubuntu-24.04`, signs it, writes `latest-linux.json`, and uploads
-   those three files to the same draft. The tag must equal `v` plus the package version,
-   because both manifests point at `releases/download/v<version>/`.
+   push the tag. `.github/workflows/release.yml` opens an empty **draft** release, then
+   builds the Windows installer and the portable Ubuntu 24.04 AppImage in parallel, signs
+   both, and uploads `latest.json` and `latest-linux.json` to the same draft. The tag must
+   equal `v` plus the package version, because both manifests point at
+   `releases/download/v<version>/`.
 3. Publish the draft once the Windows and Linux assets are attached. A draft is not served
    by `releases/latest/download`, so no installed copy sees the version before this step.
 4. Check the installed update once per release that changes it (see below).
@@ -333,7 +333,7 @@ cannot ship unsigned artifacts. Set the repository variable `VELOX_REQUIRE_AUTHE
 `true` once a certificate identity is chosen: the job then also fails when
 `WINDOWS_CERTIFICATE` is absent. The Linux job fails when the updater key is missing, the
 tag disagrees with `package.json`, or the build host is not Ubuntu 24.04 or Debian 13; a
-failed Linux job leaves the Windows draft unpublished.
+failed platform job leaves the draft unpublished.
 
 An installed copy checks its endpoint on launch. Windows uses
 `releases/latest/download/latest.json` from `tauri.conf.json`; Linux uses

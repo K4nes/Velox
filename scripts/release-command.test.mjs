@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import test from 'node:test'
-import { draftReleaseCommand } from './release-command.mjs'
+import { draftReleaseCommand, uploadReleaseCommand } from './release-command.mjs'
 
 const bundleDir = join('src-tauri', 'target', 'release', 'bundle', 'nsis')
 const notes = '### Added\n\n- one thing'
@@ -38,4 +38,17 @@ test('the notes travel as one argument, newlines and all', () => {
   const index = argv.indexOf('--notes')
   assert.notEqual(index, -1)
   assert.equal(argv[index + 1], notes)
+})
+
+test('the upload command targets the draft the workflow created', () => {
+  const installer = join(bundleDir, 'Velox_0.1.2_x64-setup.exe')
+  assert.deepEqual(uploadReleaseCommand({ version: '0.1.2', bundleDir }), [
+    'release',
+    'upload',
+    'v0.1.2',
+    installer,
+    `${installer}.sig`,
+    join(bundleDir, 'latest.json'),
+    '--clobber',
+  ])
 })

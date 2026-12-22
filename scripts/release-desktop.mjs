@@ -3,7 +3,11 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildManifest, releaseNotes, verifyRelease } from './latest-json.mjs'
 import { verifyMinisign } from './minisign.mjs'
-import { draftReleaseCommand, installerName } from './release-command.mjs'
+import {
+  draftReleaseCommand,
+  installerName,
+  uploadReleaseCommand,
+} from './release-command.mjs'
 
 const ROOT = join(import.meta.dirname, '..')
 const BUNDLE_DIR = join(ROOT, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
@@ -175,12 +179,12 @@ function main() {
 
   if (draft) {
     publishDraft({
-      command,
       signed,
       artifactName: artifacts.artifactName,
       artifactVersion,
       endpoint,
       version,
+      notes,
     })
     return
   }
@@ -197,7 +201,7 @@ function main() {
   )
 }
 
-function publishDraft({ command, signed, artifactName, artifactVersion, endpoint, version }) {
+function publishDraft({ signed, artifactName, artifactVersion, endpoint, version, notes }) {
   // These are the bytes gh uploads, so check the file on disk rather than the
   // object still in memory.
   try {
@@ -206,14 +210,30 @@ function publishDraft({ command, signed, artifactName, artifactVersion, endpoint
     fail(describe(error))
   }
 
+  // The tag workflow opens the empty draft before the platform jobs start, so
+  // the Windows job usually uploads into it; a local run still creates one.
+  const exists = draftExists(`v${version}`)
+  const command = exists
+    ? uploadReleaseCommand({ version, bundleDir: BUNDLE_DIR })
+    : draftReleaseCommand({ version, bundleDir: BUNDLE_DIR, notes })
   const result = spawnSync('gh', command, { cwd: ROOT, stdio: 'inherit' })
   if (result.status !== 0) {
     const reason = result.error ? describe(result.error) : 'non-zero exit'
-    fail(`gh release create failed for v${version}: ${reason}`)
+    const action = exists ? 'upload to' : 'create'
+    fail(`gh release ${action} failed for v${version}: ${reason}`)
   }
 
   console.log('')
   console.log(`Draft release v${version} holds the installer, its signature and the manifest.`)
+}
+
+function draftExists(tag) {
+  const result = spawnSync(
+    'gh',
+    ['release', 'view', tag, '--json', 'isDraft', '--jq', '.isDraft'],
+    { cwd: ROOT, encoding: 'utf8' },
+  )
+  return result.status === 0 && result.stdout.trim() === 'true'
 }
 
 try {

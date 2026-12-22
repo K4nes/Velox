@@ -61,10 +61,11 @@ and writes `latest-linux.json` beside it. The Linux updater endpoint in
 `linux-x86_64`. The Windows and Linux manifests stay separate, so `latest.json` remains a
 one-platform Windows manifest and neither release job has to merge the other's file.
 
-Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`. The Windows job opens the
-draft; the Linux job `needs` it, uploads the AppImage, its `.sig` and `latest-linux.json`
-to the same draft, and never publishes. It never runs on a pull request: a Linux build is
-proven at tag time, not on every change. The tag must equal `v` plus the package version;
+Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`. A short first job opens an
+empty draft release; the Windows and Linux jobs then run in parallel, each uploading its
+artifacts to that draft, and neither publishes. It never runs on a pull request: a Linux
+build is proven at tag time, not on every change. The tag must equal `v` plus the package
+version;
 the Windows job also fails rather than ship unsigned when the updater key is missing, when
 `WINDOWS_CERTIFICATE` arrives without its password, and, once
 `VELOX_REQUIRE_AUTHENTICODE` is `true`, when the certificate is absent. Linux has no
