@@ -10,9 +10,8 @@ export type StoreName =
 const DB_NAME = 'velox'
 const DB_VERSION = 7
 // WebKitGTK fails the open with this message while another process still holds
-// the database, as the updater's relaunch does when it spawns the new app
-// before the old one exits. Retry briefly so the first launch after an update
-// does not land on the storage error.
+// the database, as an updater relaunch does when it spawns the new app before
+// the old one exits. Retry briefly instead of landing on the storage error.
 const IDB_OPEN_ATTEMPTS = 5
 const IDB_OPEN_RETRY_MS = 150
 

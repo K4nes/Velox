@@ -75,7 +75,8 @@ function readConfig() {
 }
 
 // The AppImage's portability is set by the build host's glibc and the bundled
-// WebKitGTK. Ubuntu 22.04 is the oldest practical Tauri v2 baseline.
+// WebKitGTK. Ubuntu 24.04 is the oldest baseline whose WebKitGTK 2.52 reads the
+// IndexedDB metadata version 2 that newer WebKit builds write; 2.50 cannot.
 function assertBaseline() {
   if (process.env.VELOX_ALLOW_NON_BASELINE === '1') return
 
@@ -88,13 +89,14 @@ function assertBaseline() {
   const id = release.match(/^ID="?([^"\n]+)"?/m)?.[1]
   const version = release.match(/^VERSION_ID="?([^"\n]+)"?/m)?.[1]
   const baseline =
-    (id === 'ubuntu' && version === '22.04') ||
-    (id === 'debian' && version === '12')
+    (id === 'ubuntu' && version === '24.04') ||
+    (id === 'debian' && version === '13')
   if (!baseline) {
     fail(
-      'release-linux must build on Ubuntu 22.04 or Debian 12 so the AppImage ' +
-        'runs on older glibc hosts. Use npm run build:desktop for a local ' +
-        'CachyOS build, or set VELOX_ALLOW_NON_BASELINE=1 to test this script.',
+      'release-linux must build on Ubuntu 24.04 or Debian 13 so the AppImage ' +
+        'bundles WebKitGTK 2.52 or newer and reads IndexedDB metadata version ' +
+        '2. Use npm run build:desktop for a local CachyOS build, or set ' +
+        'VELOX_ALLOW_NON_BASELINE=1 to test this script.',
     )
   }
 }

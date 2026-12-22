@@ -48,11 +48,13 @@ without rebuilding. This path is Windows-only.
 `src-tauri/target/release/bundle/appimage/Velox_<version>_amd64.AppImage` on a Linux host.
 The AppImage is portable only when it is built on the oldest supported baseline, because
 glibc cannot be bundled and the AppImage carries the host's WebKitGTK/GTK libraries.
-`npm run release:linux` therefore refuses any host other than Ubuntu 22.04 or Debian 12
-(glibc 2.35/2.36). `VELOX_ALLOW_NON_BASELINE=1` bypasses that guard only for a deliberate
-local test; a CachyOS build iterates locally but is not a release artifact.
+`npm run release:linux` therefore refuses any host other than Ubuntu 24.04 or Debian 13
+(glibc 2.39/2.41), the oldest baselines whose WebKitGTK 2.52 reads the IndexedDB metadata
+version 2 that newer builds write. `VELOX_ALLOW_NON_BASELINE=1` bypasses that guard only
+for a deliberate local test; a CachyOS build iterates locally but is not a release
+artifact.
 
-The Linux release runs on `ubuntu-22.04`. It builds and signs the AppImage, reads
+The Linux release runs on `ubuntu-24.04`. It builds and signs the AppImage, reads
 `X-AppImage-Version` from the artifact, verifies the minisign signature and the manifest,
 and writes `latest-linux.json` beside it. The Linux updater endpoint in
 `tauri.linux.conf.json` points at that manifest; the manifest's platform key is

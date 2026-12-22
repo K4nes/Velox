@@ -15,7 +15,7 @@ const OUT = join(ROOT, 'src-tauri', 'target', 'linux')
 export const DESKTOP_ENTRY = 'com.k4nes.velox.desktop'
 
 // The Desktop Entry Specification is at 1.5, but the validator on the release
-// baseline is not: Ubuntu 22.04 ships desktop-file-utils 0.26, which knows up to
+// baseline is not: older distros ship desktop-file-utils 0.26, which knows up to
 // 1.4 and failed the 0.4.0 job with `value "1.5" ... is not a known version`.
 // 1.4 accepts every key this entry uses and every baseline accepts 1.4.
 export const DESKTOP_SPEC_VERSION = '1.4'
