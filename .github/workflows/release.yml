@@ -12,8 +12,7 @@ permissions:
 
 jobs:
   draft:
-    # The installer and the browser suite are verified on Windows in
-    # `verify.yml`, so the release builds on the same runner.
+    # The installer builds on Windows, matching the local desktop build.
     runs-on: windows-latest
     # Every signing secret belongs to the step that reads it, so `npm ci` and
     # the plain checks never see one.
