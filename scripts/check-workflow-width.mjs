@@ -1,8 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 
 // A workflow is read in a diff as often as it runs, so its lines stay inside
-// the same 80 columns as the rest of the repository. `verify.yml` is the
-// widest file today at exactly 80, and nothing used to hold the next one there.
+// the same 80 columns as the rest of the repository.
 const WORKFLOWS = '.github/workflows'
 const LIMIT = 80
 

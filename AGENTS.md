@@ -78,13 +78,10 @@ Cheapest check that settles the change, in order:
    answers the issue. Three review passes on one branch returned seven, six and three
    findings after turns that had already reported green.
 
-CI runs the same ladder, plus `node scripts/check-command-table.mjs`,
-`node scripts/check-version-literal.mjs`, `node scripts/check-collection-label.mjs`,
-`node scripts/check-lockfile.mjs`, `node scripts/check-changelog-section.mjs`,
-`node scripts/check-workflow-secrets.mjs`,
-`node scripts/check-workflow-width.mjs`, `node scripts/check-commit-message.mjs` and the PR
-title check, and gates `cargo fmt --check` and `cargo clippy -D warnings` for the crate, which
-settle style rather than behaviour.
+The release workflow is the only GitHub Actions workflow: a `vX.Y.Z` tag builds and signs
+the Windows installer and the Linux AppImage and opens a draft release. Pull requests and
+pushes to `main` run no CI, so run `npm run verify` locally before merging; it covers the
+check scripts, build, `typecheck:test`, lint, release tests and the browser suite.
 
 An upstream that moved is the other wrong gate. `npm run verify` starts with
 `node scripts/check-upstream-drift.mjs`, which fails when `HEAD` is behind its upstream:
