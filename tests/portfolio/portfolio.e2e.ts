@@ -1,5 +1,7 @@
 import { test } from '@e2e-dev/web'
+import type { Browser } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import type { JsonValue } from 'e2e'
 import { mintWallets, openseaConnection, walletFolder } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
 import { holdingsFixture, holdingsSpread } from '../support/fixtures/holdings'
@@ -13,7 +15,6 @@ import {
   guardOpenSeaHost,
   mockCollection,
   mockHoldings,
-  mockRarityBatch,
 } from '../support/opensea'
 import { mockPrice } from '../support/price'
 import { READ_COLLECTION_LABEL, scanCollection } from '../support/scan'
@@ -27,6 +28,89 @@ const SCATTER_SLUG = 'scatter-portfolio'
 const SCATTER_REFUSAL =
   'Scatter is mint-only in Velox — mint it from the Mint page.'
 
+type BatchIdentifier = {
+  chain: string
+  contract_address: string
+  token_id: string
+}
+
+type StatTile = { value: string; secondary: string }
+
+function shortenAddress(address: string): string {
+  return address.length > 10
+    ? `${address.slice(0, 6)}…${address.slice(-4)}`
+    : address
+}
+
+function readStatTiles(browser: Browser): Promise<Record<string, StatTile>> {
+  return browser.evaluate(() => {
+    const tiles: Record<string, { value: string; secondary: string }> = {}
+    for (const label of document.querySelectorAll('dl dt')) {
+      const cell = label.nextElementSibling
+      const spans = cell ? [...cell.querySelectorAll('span')] : []
+      tiles[label.textContent?.trim() ?? ''] = {
+        value: spans[0]?.textContent?.trim() ?? '',
+        secondary: spans[1]?.textContent?.trim() ?? '',
+      }
+    }
+    return tiles
+  })
+}
+
+async function mockFloorStats(browser: Browser): Promise<void> {
+  await browser.route(/\/api\/v2\/collections\/[^/]+\/stats$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: { total: { floor_price: 0.5, floor_price_symbol: 'ETH' } },
+    })
+  })
+}
+
+function rankBatchBody(
+  identifiers: readonly BatchIdentifier[],
+  omit: readonly string[] = [],
+): JsonValue {
+  const omitted = new Set(omit)
+  return {
+    nfts: identifiers
+      .filter((identifier) => !omitted.has(identifier.token_id))
+      .map((identifier) => ({
+        identifier: identifier.token_id,
+        rarity: { rank: Number(identifier.token_id) + 4 },
+      })),
+  }
+}
+
+/**
+ * Answers `POST /api/v2/nfts/batch` for whatever identifiers the scan asks
+ * about and returns the recorded payloads, so a test can assert both the
+ * request shape and the rows it produced.
+ */
+async function mockRankBatch(
+  browser: Browser,
+  options: {
+    omit?: readonly string[]
+    respond?: (
+      identifiers: readonly BatchIdentifier[],
+    ) => { status: number; body: JsonValue }
+  } = {},
+): Promise<BatchIdentifier[][]> {
+  const requests: BatchIdentifier[][] = []
+  await browser.route(/\/api\/v2\/nfts\/batch$/, async (route) => {
+    const body = JSON.parse(route.request.postData ?? '{}') as {
+      identifiers?: BatchIdentifier[]
+    }
+    const identifiers = body.identifiers ?? []
+    requests.push(identifiers)
+    const answer = options.respond?.(identifiers) ?? {
+      status: 200,
+      body: rankBatchBody(identifiers, options.omit),
+    }
+    await route.fulfill({ status: answer.status, json: answer.body })
+  })
+  return requests
+}
+
 test('a scan fills the inventory and the owned count', async ({
   app,
   browser,
@@ -36,6 +120,8 @@ test('a scan fills the inventory and the owned count', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  // Registered first, so the mocks below win and any other OpenSea path aborts.
+  await guardOpenSeaHost(browser)
   await mockCollection(browser, {
     slug: SLUG,
     body: collectionFixture({
@@ -49,26 +135,8 @@ test('a scan fills the inventory and the owned count', async ({
     address: wallet.address,
     body: holdingsSpread(CONTRACT, 16),
   })
-  await mockRarityBatch(browser, {
-    body: {
-      nfts: Array.from({ length: 16 }, (_, index) => ({
-        identifier: String(index + 1),
-        rarity: { rank: index + 5 },
-      })),
-    },
-  })
-
-  // The scan also reads stats and the ETH price; both fail soft, but a live
-  // request is still a request, so answer them here.
-  await browser.route(
-    new RegExp(`/api/v2/collections/${SLUG}/stats$`),
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        json: { total: { floor_price: 0.5, floor_price_symbol: 'ETH' } },
-      })
-    },
-  )
+  const batchRequests = await mockRankBatch(browser)
+  await mockFloorStats(browser)
   await mockPrice(browser, { price: 2_000 })
 
   await app.open('/portfolio')
@@ -97,7 +165,15 @@ test('a scan fills the inventory and the owned count', async ({
   const row = screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ })
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('Mock #1')
-  await expect(row).toContainText('#1')
+  await expect(row.getByRole('cell').nth(2)).toHaveText(/^#5\s*Epic$/)
+
+  expect(batchRequests, 'rarity batch payloads').toEqual([
+    Array.from({ length: 16 }, (_, index) => ({
+      chain: 'robinhood',
+      contract_address: CONTRACT,
+      token_id: String(index + 1),
+    })),
+  ])
 
   const totalOwned = browser.locator(
     'xpath=//dt[normalize-space(.)="Total owned"]/following-sibling::dd/span[1]',
@@ -120,6 +196,7 @@ test('page state survives a round trip through another page', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await guardOpenSeaHost(browser)
   await mockCollection(browser, {
     slug: SLUG,
     body: collectionFixture({
@@ -133,23 +210,8 @@ test('page state survives a round trip through another page', async ({
     address: wallet.address,
     body: holdingsSpread(CONTRACT, 16),
   })
-  await mockRarityBatch(browser, {
-    body: {
-      nfts: Array.from({ length: 16 }, (_, index) => ({
-        identifier: String(index + 1),
-        rarity: { rank: index + 5 },
-      })),
-    },
-  })
-  await browser.route(
-    new RegExp(`/api/v2/collections/${SLUG}/stats$`),
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        json: { total: { floor_price: 0.5, floor_price_symbol: 'ETH' } },
-      })
-    },
-  )
+  await mockRankBatch(browser)
+  await mockFloorStats(browser)
   await mockPrice(browser, { price: 2_000 })
 
   // Holds the holdings answer until the test releases it, so the scan is still
@@ -253,6 +315,255 @@ test('page state survives a round trip through another page', async ({
   await expect(
     screen.getByRole('row').filter({ hasText: /Mock #7[^0-9]/ }),
   ).toHaveCount(0)
+  await expect(screen.getByText(/could not be ranked/)).toHaveCount(0)
+})
+
+test('a scan above the batch limit splits rarity reads into batches of 30', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Portfolio Batches')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Mock Collection',
+      contract: CONTRACT,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsSpread(CONTRACT, 35),
+  })
+  const batchRequests = await mockRankBatch(browser)
+  await mockFloorStats(browser)
+  await mockPrice(browser, { price: 2_000 })
+
+  await app.open('/portfolio')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await app.open('/portfolio')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'portfolio',
+    collection: SLUG,
+    folder: folder.name,
+  })
+
+  await expect(screen.getByText('Scan complete', { exact: true })).toBeVisible()
+
+  const sizes = batchRequests.map((identifiers) => identifiers.length)
+  expect(
+    [...sizes].sort((a, b) => a - b),
+    `rarity batch sizes: ${JSON.stringify(sizes)}`,
+  ).toEqual([5, 30])
+
+  const identifiers = batchRequests.flat()
+  expect(
+    identifiers.every(
+      (identifier) =>
+        identifier.chain === 'robinhood' &&
+        identifier.contract_address === CONTRACT,
+    ),
+    `rarity batch identifiers: ${JSON.stringify(identifiers)}`,
+  ).toBe(true)
+  expect(
+    identifiers.map((identifier) => identifier.token_id).sort((a, b) => Number(a) - Number(b)),
+    `rarity batch token ids: ${JSON.stringify(identifiers.map((identifier) => identifier.token_id))}`,
+  ).toEqual(Array.from({ length: 35 }, (_, index) => String(index + 1)))
+
+  const tiles = await readStatTiles(browser)
+  expect(
+    { totalOwned: tiles['Total owned']?.value, ranked: tiles['Ranked']?.value },
+    `rendered stat tiles: ${JSON.stringify(tiles)}`,
+  ).toEqual({ totalOwned: '35', ranked: '35/35' })
+  await expect(screen.getByText(/could not be ranked/)).toHaveCount(0)
+})
+
+test('the collection header and stat tiles render floor and ETH value', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Portfolio Floor')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Mock Collection',
+      contract: CONTRACT,
+      totalSupply: 100,
+      maxRank: 100,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsSpread(CONTRACT, 16),
+  })
+  await mockRankBatch(browser)
+  await mockFloorStats(browser)
+  await mockPrice(browser, { price: 2_000 })
+
+  await app.open('/portfolio')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await app.open('/portfolio')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'portfolio',
+    collection: SLUG,
+    folder: folder.name,
+  })
+
+  await expect(screen.getByText('Scan complete', { exact: true })).toBeVisible()
+  await expect(
+    screen.getByText(`Contract ${shortenAddress(CONTRACT)}, Floor 0.5 ETH`, {
+      exact: true,
+    }),
+  ).toBeVisible()
+
+  const tiles = await readStatTiles(browser)
+  expect(
+    tiles,
+    `rendered stat tiles: ${JSON.stringify(tiles)}`,
+  ).toEqual({
+    'Total owned': { value: '16', secondary: '16 tokens' },
+    'Best rarity': { value: '#5', secondary: 'Epic' },
+    'Floor value': { value: '8 ETH', secondary: '≈ $16,000' },
+    Ranked: { value: '16/16', secondary: '' },
+    'Collection supply': { value: '100', secondary: '' },
+    'Wallets holding': { value: '1', secondary: '1 scanned' },
+  })
+})
+
+test('a partial rarity answer marks omitted tokens missing and reports them in a toast', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Portfolio Missing')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Mock Collection',
+      contract: CONTRACT,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsSpread(CONTRACT, 4),
+  })
+  await mockRankBatch(browser, { omit: ['3', '4'] })
+  await mockFloorStats(browser)
+  await mockPrice(browser, { price: 2_000 })
+
+  await app.open('/portfolio')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await app.open('/portfolio')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'portfolio',
+    collection: SLUG,
+    folder: folder.name,
+  })
+
+  await expect(screen.getByText('Not found', { exact: true })).toHaveCount(2)
+  await expect(
+    browser
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: '2 tokens could not be ranked — Not found' }),
+  ).toBeVisible()
+})
+
+test('a failed rarity answer marks tokens unavailable and reports the failure in a toast', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Portfolio Rarity Failure')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Mock Collection',
+      contract: CONTRACT,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsSpread(CONTRACT, 2),
+  })
+  await mockRankBatch(browser, {
+    respond: () => ({
+      status: 500,
+      body: { errors: ['Rarity service unavailable'] },
+    }),
+  })
+  await mockFloorStats(browser)
+  await mockPrice(browser, { price: 2_000 })
+
+  await app.open('/portfolio')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await app.open('/portfolio')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'portfolio',
+    collection: SLUG,
+    folder: folder.name,
+  })
+
+  await expect(screen.getByText('Unavailable', { exact: true })).toHaveCount(2)
+  await expect(
+    browser
+      .locator('[data-sonner-toast]')
+      .filter({
+        hasText: '2 tokens could not be ranked — Rarity service unavailable',
+      }),
+  ).toBeVisible()
 })
 
 test('a Scatter collection URL is refused without a provider request', async ({

@@ -8,6 +8,7 @@ import {
   walletFolder,
   walletRow,
 } from '../support/data'
+import { readVeloxRows } from '../support/db'
 import { dropFixture } from '../support/fixtures/drop'
 import { mockScatterNetwork } from '../support/mint'
 import {
@@ -28,6 +29,74 @@ const AUTH_TOKEN = 'e2e-eligibility-token'
 // The drop reports an undashed id while eligibility reports the dashed form;
 // the app matches the two after removing the dashes.
 const STAGE_ID = '01234567-89ab-cdef-0123-456789abcdef'
+const SECOND_STAGE_ID = 'fedcba98-7654-3210-fedc-ba9876543210'
+const TOKEN_A = 'eligibility-token-a'
+const TOKEN_B = 'eligibility-token-b'
+
+type StoredSnapshot = {
+  id: string
+  createdAt: number
+  slug: string
+  marketplace: string
+  chainName: string
+  drop: { name: string; source?: string }
+  stageColumns: { uuid: string; label: string }[]
+  rows: {
+    walletId: string
+    label: string
+    address: string
+    stages: {
+      stageUuid: string
+      label: string
+      eligible: boolean
+      maxMintable: string
+      priceWei: string
+    }[]
+    error?: string
+  }[]
+}
+
+function storedSummary(snapshot: StoredSnapshot) {
+  return {
+    slug: snapshot.slug,
+    marketplace: snapshot.marketplace,
+    chainName: snapshot.chainName,
+    source: snapshot.drop.source,
+    stageColumns: snapshot.stageColumns,
+    rows: Object.fromEntries(
+      snapshot.rows.map((row) => [
+        row.address,
+        {
+          walletId: row.walletId,
+          label: row.label,
+          stages: row.stages.map((stage) => ({
+            stageUuid: stage.stageUuid,
+            label: stage.label,
+            eligible: stage.eligible,
+            maxMintable: stage.maxMintable,
+            priceWei: stage.priceWei,
+          })),
+        },
+      ]),
+    ),
+  }
+}
+
+async function checkOpenSeaCollection(
+  browser: Browser,
+  screen: Screen,
+  folder: FolderRow,
+): Promise<void> {
+  await screen
+    .getByLabel('Collection URL or slug (OpenSea / Scatter)')
+    .fill(COLLECTION_URL)
+  await screen.getByRole('button', { name: /Select wallets/ }).click()
+  await screen
+    .getByRole('checkbox', { name: `Select all in ${folder.name}` })
+    .click()
+  await browser.keyboard.press('Escape')
+  await screen.getByRole('button', { name: 'Check' }).click()
+}
 
 async function openEligibilityWith(
   app: WebApp,
@@ -68,13 +137,14 @@ async function abortAndCountRequests(
   return () => count
 }
 
-/** A snapshot as the pre-Scatter version wrote it: no `drop.source`, only a regex label. */
-function legacySnapshot(options: {
+/** A stored snapshot; omitting `source` writes the pre-Scatter shape with no `drop.source`. */
+function snapshotRecord(options: {
   id: string
   marketplace: string
   name: string
   createdAt: number
   wallet: WalletRow
+  source?: string
 }) {
   const uuid = STAGE_ID.replaceAll('-', '')
   return {
@@ -84,6 +154,7 @@ function legacySnapshot(options: {
     marketplace: options.marketplace,
     chainName: 'Robinhood',
     drop: {
+      ...(options.source === undefined ? {} : { source: options.source }),
       slug: SLUG,
       name: options.name,
       chain: 'robinhood',
@@ -220,6 +291,55 @@ test('an eligible wallet renders and saves a snapshot', async ({
     screen.getByRole('button', { name: 'View Snapshot' })
   ).toHaveCount(1)
 
+  const uuid = STAGE_ID.replaceAll('-', '')
+  const stored = await readVeloxRows<StoredSnapshot>(browser, 'snapshots')
+  expect(
+    stored.map(storedSummary),
+    `stored snapshots: ${JSON.stringify(stored)}`,
+  ).toEqual([
+    {
+      slug: SLUG,
+      marketplace: 'OpenSea',
+      chainName: 'Robinhood Chain',
+      source: 'opensea',
+      stageColumns: [{ uuid, label: 'Public' }],
+      rows: {
+        [wallet.address]: {
+          walletId: wallet.id,
+          label: wallet.label,
+          stages: [
+            {
+              stageUuid: uuid,
+              label: 'Public',
+              eligible: true,
+              maxMintable: '1',
+              priceWei: '0',
+            },
+          ],
+        },
+      },
+    },
+  ])
+
+  // A reload reads the saved snapshot back from storage and renders its detail.
+  await app.open('/mint/eligibility')
+  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await browser.locator('[data-snapshot-id]').click()
+  await expect(screen.getByText('Mock Drop', { exact: true })).toBeVisible()
+  await expect(screen.getByText('OpenSea', { exact: true })).toBeVisible()
+  await expect(
+    screen.getByText('Robinhood Chain', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    screen.getByRole('columnheader', { name: 'Public' }),
+  ).toBeVisible()
+  await expect(
+    screen
+      .getByRole('row')
+      .filter({ hasText: wallet.address })
+      .getByText('Eligible', { exact: true }),
+  ).toBeVisible()
+
   expect(collection.count).toBe(1)
   expect(drops.count).toBe(1)
   expect(eligibility.count).toBe(1)
@@ -347,6 +467,7 @@ test('a Scatter URL produces Scatter rows instead of an OpenSea read', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await guardOpenSeaHost(browser)
   const calls = await mockScatterNetwork({
     browser,
     slug: 'scatter-eligibility',
@@ -412,6 +533,7 @@ test('a private list one wallet can enter becomes a column every row answers', a
   })
   const now = Date.now()
 
+  await guardOpenSeaHost(browser)
   const calls = await mockScatterNetwork({
     browser,
     slug: 'scatter-union',
@@ -512,6 +634,7 @@ test('one wallet failing mid-run leaves the other rows checked', async ({
   const [first, second, third] = pickWallets(3, folder.id)
   if (!first || !second || !third) throw new Error('three wallets required')
 
+  await guardOpenSeaHost(browser)
   const calls = await mockScatterNetwork({
     browser,
     slug: 'scatter-failure',
@@ -565,6 +688,7 @@ test('a saved Scatter snapshot reloads and refreshes through Scatter', async ({
     [first.address.toLowerCase(), ['friends']],
   ])
 
+  await guardOpenSeaHost(browser)
   const calls = await mockScatterNetwork({
     browser,
     slug: 'scatter-refresh',
@@ -601,6 +725,66 @@ test('a saved Scatter snapshot reloads and refreshes through Scatter', async ({
   await screen.getByRole('tab', { name: 'Snapshot' }).click()
   await expect(browser.locator('[data-snapshot-id]')).toHaveCount(1)
   await browser.locator('[data-snapshot-id]').click()
+
+  const priceWei = '10000000000000000'
+  const stored = await readVeloxRows<StoredSnapshot>(browser, 'snapshots')
+  expect(
+    stored.map(storedSummary),
+    `stored snapshots: ${JSON.stringify(stored)}`,
+  ).toEqual([
+    {
+      slug: 'scatter-refresh',
+      marketplace: 'Scatter',
+      chainName: 'Robinhood Chain',
+      source: 'scatter',
+      stageColumns: [
+        { uuid: 'public', label: 'Public' },
+        { uuid: 'friends', label: 'Friends Discount' },
+      ],
+      rows: {
+        [first.address]: {
+          walletId: first.id,
+          label: first.label,
+          stages: [
+            {
+              stageUuid: 'public',
+              label: 'Public',
+              eligible: true,
+              maxMintable: '1',
+              priceWei,
+            },
+            {
+              stageUuid: 'friends',
+              label: 'Friends Discount',
+              eligible: true,
+              maxMintable: '1',
+              priceWei,
+            },
+          ],
+        },
+        [second.address]: {
+          walletId: second.id,
+          label: second.label,
+          stages: [
+            {
+              stageUuid: 'public',
+              label: 'Public',
+              eligible: true,
+              maxMintable: '1',
+              priceWei,
+            },
+            {
+              stageUuid: 'friends',
+              label: 'Friends Discount',
+              eligible: false,
+              maxMintable: '0',
+              priceWei,
+            },
+          ],
+        },
+      },
+    },
+  ])
 
   await expect(screen.getByText('Scatter', { exact: true })).toBeVisible()
   await expect(
@@ -645,6 +829,7 @@ test('a Scatter collection on an unsignable chain refuses before any wallet read
   const [wallet] = pickWallets(1, folder.id)
   if (!wallet) throw new Error('one wallet required')
 
+  await guardOpenSeaHost(browser)
   const calls = await mockScatterNetwork({
     browser,
     slug: 'scatter-polygon',
@@ -733,14 +918,14 @@ test('a snapshot written before the source was recorded refreshes through OpenSe
     wallets: [wallet],
     connections: [openseaConnection('deterministic-key')],
     snapshots: [
-      legacySnapshot({
+      snapshotRecord({
         id: 'legacy-opensea',
         marketplace: 'OpenSea',
         name: 'OpenSea Legacy',
         createdAt: 1_760_000_000_000,
         wallet,
       }),
-      legacySnapshot({
+      snapshotRecord({
         id: 'legacy-scatter',
         marketplace: 'Scatter',
         name: 'Scatter Legacy',
@@ -794,4 +979,400 @@ test('a snapshot written before the source was recorded refreshes through OpenSe
   await expect(screen.getByRole('alert')).toHaveCount(0)
   // OpenSea answered, so the record's old Scatter label is corrected.
   await expect(screen.getByText('OpenSea', { exact: true })).toBeVisible()
+})
+
+test('a 401 eligibility answer signs in again and retries the check', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Eligibility Token Retry')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  const drop = dropFixture({
+    slug: SLUG,
+    contract: CONTRACT,
+    totalSupply: '1',
+    stages: [
+      {
+        uuid: STAGE_ID.replaceAll('-', ''),
+        label: 'Public',
+        maxPerWallet: '1',
+        startTime: '2026-01-01T00:00:00.000Z',
+        endTime: '2026-01-02T00:00:00.000Z',
+      },
+      {
+        uuid: SECOND_STAGE_ID.replaceAll('-', ''),
+        label: 'VIP',
+        maxPerWallet: '1',
+        startTime: '2026-01-02T00:00:00.000Z',
+        endTime: '2026-01-03T00:00:00.000Z',
+      },
+    ],
+  })
+
+  await guardOpenSeaHost(browser)
+  await mockDrop(browser, { slug: SLUG, body: drop })
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: {
+      collection: SLUG,
+      name: 'Mock Drop',
+      image_url: '',
+      contracts: [{ address: CONTRACT, chain: 'robinhood' }],
+      total_supply: 1,
+    },
+  })
+
+  let nonceCalls = 0
+  let tokenCalls = 0
+  await browser.route(/\/api\/auth\/nonce$/, async (route) => {
+    nonceCalls += 1
+    await route.fulfill({
+      status: 200,
+      json: { message: 'velox deterministic sign-in' },
+    })
+  })
+  await browser.route(/\/api\/auth\/token$/, async (route) => {
+    tokenCalls += 1
+    await route.fulfill({
+      status: 200,
+      json: {
+        token: tokenCalls === 1 ? TOKEN_A : TOKEN_B,
+        expiresAt: Date.now() + 3_600_000,
+      },
+    })
+  })
+
+  const eligibilityLog: { authorization: string; status: number }[] = []
+  await browser.route(
+    new RegExp(`/api/v2/drops/${SLUG}/eligibility$`),
+    async (route) => {
+      const authorization = route.request.headers.authorization ?? ''
+      if (authorization === `Bearer ${TOKEN_B}`) {
+        eligibilityLog.push({ authorization, status: 200 })
+        await route.fulfill({
+          status: 200,
+          json: {
+            stages: [
+              {
+                stage_uuid: STAGE_ID,
+                is_eligible: true,
+                max_total_mintable_by_wallet: '1',
+                price: '0',
+              },
+              {
+                stage_uuid: SECOND_STAGE_ID,
+                is_eligible: true,
+                max_total_mintable_by_wallet: '1',
+                price: '0',
+              },
+            ],
+          },
+        })
+        return
+      }
+
+      // The first check succeeds with the cached token; the next request
+      // carrying it is refused so the client must sign in again.
+      if (eligibilityLog.length === 0) {
+        eligibilityLog.push({ authorization, status: 200 })
+        await route.fulfill({
+          status: 200,
+          json: {
+            stages: [
+              {
+                stage_uuid: STAGE_ID,
+                is_eligible: true,
+                max_total_mintable_by_wallet: '1',
+                price: '0',
+              },
+            ],
+          },
+        })
+        return
+      }
+
+      eligibilityLog.push({ authorization, status: 401 })
+      await route.fulfill({ status: 401, json: { errors: ['unauthorized'] } })
+    },
+  )
+
+  await openEligibilityWith(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await checkOpenSeaCollection(browser, screen, folder)
+
+  const row = screen.getByRole('row').filter({ hasText: wallet.address })
+  await expect(row.getByText('Eligible', { exact: true })).toHaveCount(1)
+  await expect(row.getByText('Not eligible', { exact: true })).toHaveCount(1)
+
+  await screen.getByRole('button', { name: 'Check' }).click()
+
+  await expect(row.getByText('Eligible', { exact: true })).toHaveCount(2)
+  await expect(row.getByText('Not eligible', { exact: true })).toHaveCount(0)
+  await expect(screen.getByRole('row')).toHaveCount(2)
+
+  expect(
+    eligibilityLog,
+    `eligibility requests: ${JSON.stringify(eligibilityLog)}`,
+  ).toEqual([
+    { authorization: `Bearer ${TOKEN_A}`, status: 200 },
+    { authorization: `Bearer ${TOKEN_A}`, status: 401 },
+    { authorization: `Bearer ${TOKEN_B}`, status: 200 },
+  ])
+  expect(
+    { nonceCalls, tokenCalls },
+    `auth calls: ${JSON.stringify({ nonceCalls, tokenCalls })}`,
+  ).toEqual({ nonceCalls: 2, tokenCalls: 2 })
+})
+
+test('a drop with no stages and no eligible stages renders the fallback column', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Eligibility No Stages')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+  await mockDrop(browser, {
+    slug: SLUG,
+    body: dropFixture({
+      slug: SLUG,
+      contract: CONTRACT,
+      totalSupply: '1',
+      stages: [],
+    }),
+  })
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: {
+      collection: SLUG,
+      name: 'Mock Drop',
+      image_url: '',
+      contracts: [{ address: CONTRACT, chain: 'robinhood' }],
+      total_supply: 1,
+    },
+  })
+  await mockEligibility(browser, {
+    slug: SLUG,
+    token: AUTH_TOKEN,
+    body: { stages: [] },
+  })
+  await mockAuth(browser, { token: AUTH_TOKEN })
+
+  await openEligibilityWith(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await checkOpenSeaCollection(browser, screen, folder)
+
+  await expect(
+    screen.getByRole('columnheader', { name: 'Mint Stage' }),
+  ).toBeVisible()
+  const row = screen.getByRole('row').filter({ hasText: wallet.address })
+  await expect(row).toHaveCount(1)
+  expect(
+    await row.getByRole('cell').allTextContents(),
+    `row cells for ${wallet.address}`,
+  ).toEqual(['1', wallet.label, wallet.address, '—'])
+})
+
+test('a drop with no stages builds its columns from the eligibility answer', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Eligibility Stages From Answer')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+  await mockDrop(browser, {
+    slug: SLUG,
+    body: dropFixture({
+      slug: SLUG,
+      contract: CONTRACT,
+      totalSupply: '1',
+      stages: [],
+    }),
+  })
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: {
+      collection: SLUG,
+      name: 'Mock Drop',
+      image_url: '',
+      contracts: [{ address: CONTRACT, chain: 'robinhood' }],
+      total_supply: 1,
+    },
+  })
+  await mockEligibility(browser, {
+    slug: SLUG,
+    token: AUTH_TOKEN,
+    body: {
+      stages: [
+        {
+          stage_uuid: STAGE_ID,
+          is_eligible: true,
+          max_total_mintable_by_wallet: '2',
+          price: '0',
+        },
+      ],
+    },
+  })
+  await mockAuth(browser, { token: AUTH_TOKEN })
+
+  await openEligibilityWith(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await checkOpenSeaCollection(browser, screen, folder)
+
+  await expect(
+    screen.getByRole('columnheader', { name: STAGE_ID }),
+  ).toBeVisible()
+  await expect(
+    screen.getByRole('columnheader', { name: 'Mint Stage' }),
+  ).toHaveCount(0)
+  const row = screen.getByRole('row').filter({ hasText: wallet.address })
+  await expect(row).toHaveCount(1)
+  expect(
+    await row.getByRole('cell').allTextContents(),
+    `row cells for ${wallet.address}`,
+  ).toEqual(['1', wallet.label, wallet.address, 'Eligible'])
+})
+
+test('deleting a snapshot removes its card and its stored row', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Eligibility Delete')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
+
+  await openEligibilityWith(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+    snapshots: [
+      snapshotRecord({
+        id: 'delete-me',
+        marketplace: 'OpenSea',
+        name: 'Doomed Drop',
+        createdAt: 1_760_000_000_000,
+        wallet,
+        source: 'opensea',
+      }),
+    ],
+  })
+  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await expect(browser.locator('[data-snapshot-id]')).toHaveCount(1)
+
+  await screen
+    .getByRole('button', { name: 'Delete Doomed Drop snapshot' })
+    .click()
+
+  await expect(browser.locator('[data-snapshot-id]')).toHaveCount(0)
+  await expect(
+    screen.getByText('No snapshots yet', { exact: true }),
+  ).toBeVisible()
+  expect(
+    await readVeloxRows(browser, 'snapshots'),
+    'stored snapshots after delete',
+  ).toEqual([])
+})
+
+test('a refresh failure leaves the saved snapshot and its rows unchanged', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Eligibility Refresh Failure')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  const drop = dropFixture({
+    slug: SLUG,
+    contract: CONTRACT,
+    totalSupply: '1',
+    stages: [
+      {
+        uuid: STAGE_ID.replaceAll('-', ''),
+        label: 'Public',
+        maxPerWallet: '1',
+        startTime: '2026-01-01T00:00:00.000Z',
+        endTime: '2026-01-02T00:00:00.000Z',
+      },
+    ],
+  })
+
+  await guardOpenSeaHost(browser)
+  await mockDrop(browser, { slug: SLUG, body: drop })
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: {
+      collection: SLUG,
+      name: 'Mock Drop',
+      image_url: '',
+      contracts: [{ address: CONTRACT, chain: 'robinhood' }],
+      total_supply: 1,
+    },
+  })
+  await browser.route(
+    new RegExp(`/api/v2/drops/${SLUG}/eligibility$`),
+    async (route) => {
+      await route.fulfill({
+        status: 500,
+        json: { errors: ['Eligibility service unavailable'] },
+      })
+    },
+  )
+  await mockAuth(browser, { token: AUTH_TOKEN })
+
+  await openEligibilityWith(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+    snapshots: [
+      snapshotRecord({
+        id: 'refresh-failure',
+        marketplace: 'OpenSea',
+        name: 'Refresh Failure',
+        createdAt: 1_760_000_000_000,
+        wallet,
+        source: 'opensea',
+      }),
+    ],
+  })
+  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await browser.locator('[data-snapshot-id="refresh-failure"]').click()
+
+  const row = screen.getByRole('row').filter({ hasText: wallet.address })
+  await expect(row).toHaveCount(1)
+  const storedBefore = await readVeloxRows<StoredSnapshot>(browser, 'snapshots')
+
+  await screen.getByRole('button', { name: 'Refresh snapshot' }).click()
+
+  await expect(screen.getByRole('alert')).toHaveText(
+    '1 wallet could not be checked. Snapshot left unchanged.',
+  )
+  expect(
+    await row.getByRole('cell').allTextContents(),
+    `displayed row for ${wallet.address}`,
+  ).toEqual(['1', wallet.label, wallet.address, 'Eligible'])
+  expect(
+    await readVeloxRows<StoredSnapshot>(browser, 'snapshots'),
+    'stored snapshots after failed refresh',
+  ).toEqual(storedBefore)
 })
