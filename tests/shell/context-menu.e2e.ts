@@ -1,10 +1,10 @@
 import { test } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import { COLLECTION_FIELD_LABEL } from '@/components/collection-field'
 import { mintWallets, walletFolder } from '../support/data'
 import { seedVelox } from '../support/seed'
 
 const COLLECTION = 'https://opensea.io/collection/mock-drop'
-const COLLECTION_LABEL = 'Collection URL or slug (OpenSea / Scatter)'
 
 // The two items carry their keyboard hint, so the accessible name starts with
 // the action and continues into the shortcut.
@@ -33,7 +33,7 @@ test('both items can act when the right-click lands in a filled text field', asy
   screen,
 }) => {
   await app.open('/')
-  const collection = screen.getByLabel(COLLECTION_LABEL)
+  const collection = screen.getByLabel(COLLECTION_FIELD_LABEL, { exact: false })
   await collection.fill(COLLECTION)
 
   await collection.secondaryTap()
@@ -66,7 +66,7 @@ test('Copy then Paste puts the copied text back into the field', async ({
   screen,
 }) => {
   await app.open('/')
-  const collection = screen.getByLabel(COLLECTION_LABEL)
+  const collection = screen.getByLabel(COLLECTION_FIELD_LABEL, { exact: false })
   await collection.fill(COLLECTION)
 
   await collection.secondaryTap()
@@ -92,7 +92,7 @@ test('Paste says so when the clipboard has no text', async ({
     return true
   })
 
-  const collection = screen.getByLabel(COLLECTION_LABEL)
+  const collection = screen.getByLabel(COLLECTION_FIELD_LABEL, { exact: false })
   await collection.secondaryTap()
   await screen.getByRole('menuitem', PASTE).click()
 
@@ -153,7 +153,7 @@ test('a paste updates the form the way typing does', async ({
     return true
   }, COLLECTION)
 
-  const collection = screen.getByLabel(COLLECTION_LABEL)
+  const collection = screen.getByLabel(COLLECTION_FIELD_LABEL, { exact: false })
   await collection.secondaryTap()
   await screen.getByRole('menuitem', PASTE).click()
 

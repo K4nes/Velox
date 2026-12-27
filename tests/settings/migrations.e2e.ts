@@ -34,6 +34,9 @@ type PnlRow = {
   name: string
   netPnl: string
   wallets: string[]
+  createdAt: number
+  ethPriceUsd: number | null
+  breakdown?: unknown
 }
 
 /**
@@ -44,11 +47,20 @@ async function openSeedPage(browser: Browser): Promise<void> {
   await browser.goto('/velox-logo.png')
 }
 
+async function stubProviderMarks(browser: Browser): Promise<void> {
+  // Provider marks load from Iconify; a failed image hides itself, so an empty
+  // 200 keeps the request off the network.
+  await browser.route('**/api.iconify.design/**', async (route) => {
+    await route.fulfill({ status: 200, body: '' })
+  })
+}
+
 test('v5 → v7: QuickNode and custom RPC rows are retired', async ({
   app,
   browser,
   screen,
 }) => {
+  await stubProviderMarks(browser)
   const seeded: LegacyConnection[] = [
     {
       kind: 'data-api',
@@ -150,6 +162,7 @@ test('v3 → v7: legacy secrets become the OpenSea key; legacy RPC URLs are drop
   browser,
   screen,
 }) => {
+  await stubProviderMarks(browser)
   await openSeedPage(browser)
   await seedLegacyProfile(browser, {
     version: 3,
@@ -189,6 +202,7 @@ test('v3 → v7: same-day PnL rows merge per contract and day, keeping the compl
   browser,
   screen,
 }) => {
+  await stubProviderMarks(browser)
   const complete: LegacyPnlRecord = {
     id: `${CONTRACT}|wallet-a|${DAY}`,
     createdAt: AT,
@@ -203,6 +217,7 @@ test('v3 → v7: same-day PnL rows merge per contract and day, keeping the compl
     ethPriceUsd: 2_000,
     truncated: false,
     unpriced: false,
+    breakdown: { v: 2, realized: '111', spent: '0', basis: '0', held: 1, sold: 0 },
   }
   const partial: LegacyPnlRecord = {
     ...complete,
@@ -211,7 +226,9 @@ test('v3 → v7: same-day PnL rows merge per contract and day, keeping the compl
     name: 'Partial read',
     wallets: [WALLET_B],
     netPnl: '222',
+    ethPriceUsd: 9_999,
     truncated: true,
+    breakdown: { v: 2, realized: '222', spent: '0', basis: '0', held: 0, sold: 1 },
   }
   const nextDay: LegacyPnlRecord = {
     ...complete,
@@ -240,6 +257,9 @@ test('v3 → v7: same-day PnL rows merge per contract and day, keeping the compl
       name: row.name,
       netPnl: row.netPnl,
       wallets: row.wallets,
+      createdAt: row.createdAt,
+      ethPriceUsd: row.ethPriceUsd,
+      breakdown: row.breakdown,
     })),
   ).toEqual([
     {
@@ -247,20 +267,104 @@ test('v3 → v7: same-day PnL rows merge per contract and day, keeping the compl
       name: 'Complete read',
       netPnl: '111',
       wallets: [WALLET_A],
+      createdAt: AT,
+      ethPriceUsd: 2_000,
+      breakdown: { v: 2, realized: '111', spent: '0', basis: '0', held: 1, sold: 0 },
     },
     {
       id: `${CONTRACT_KEY}|${NEXT_DAY}`,
       name: 'Next day',
       netPnl: '333',
       wallets: [WALLET_A],
+      createdAt: AT - 1_000,
+      ethPriceUsd: 2_000,
+      breakdown: { v: 2, realized: '111', spent: '0', basis: '0', held: 1, sold: 0 },
     },
   ])
+})
+
+test('v4 → v7: v4-keyed PnL rows survive and legacy secrets migrate', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await stubProviderMarks(browser)
+  const record: LegacyPnlRecord = {
+    id: `${CONTRACT_KEY}|${DAY}`,
+    createdAt: AT + 500,
+    day: DAY,
+    slug: 'mock-collection',
+    name: 'Kept read',
+    imageUrl: '',
+    chain: 'robinhood',
+    contract: CONTRACT,
+    wallets: [WALLET_A],
+    netPnl: '444',
+    ethPriceUsd: 1_234,
+    truncated: false,
+    unpriced: false,
+    breakdown: { v: 2, realized: '444', spent: '0', basis: '0', held: 1, sold: 0 },
+  }
+  await openSeedPage(browser)
+  await seedLegacyProfile(browser, {
+    version: 4,
+    secrets: [{ id: 'opensea-api-key', value: OPEN_SEA_KEY }],
+    pnlRecords: [record],
+    connections: [],
+  })
+
+  await app.open('/settings')
+  await expect(screen.getByRole('button', { name: /OpenSea/ })).toBeVisible()
+
+  const pnlRows = await readVeloxRows<PnlRow>(browser, 'pnl-records')
+  const connections = await readVeloxRows<ConnectionRow>(browser, 'connections')
+  expect({
+    pnlRows,
+    connections: connections.map((row) => ({
+      id: row.id,
+      credentials: (row.credentials ?? []).map((credential) => credential.value),
+      endpoints: (row.endpoints ?? []).map(
+        (endpoint) => `${endpoint.chain} ${endpoint.url}`,
+      ),
+    })),
+  }).toEqual({
+    pnlRows: [record],
+    connections: [
+      { id: 'coinmarketcap', credentials: [], endpoints: [] },
+      { id: 'opensea', credentials: [OPEN_SEA_KEY], endpoints: [] },
+      { id: 'rpc:alchemy', credentials: [], endpoints: [] },
+      { id: 'rpc:ankr', credentials: [], endpoints: [] },
+    ],
+  })
+})
+
+test('v3 → v7: a profile with no pnl-records store migrates cleanly', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await stubProviderMarks(browser)
+  await openSeedPage(browser)
+  await seedLegacyProfile(browser, {
+    version: 3,
+    secrets: [{ id: 'opensea-api-key', value: OPEN_SEA_KEY }],
+    pnlRecords: [],
+    connections: [],
+    omitPnlRecordsStore: true,
+  })
+
+  await app.open('/settings')
+  await expect(screen.getByRole('button', { name: /OpenSea/ })).toBeVisible()
+
+  const rows = await readVeloxRows<unknown>(browser, 'pnl-records')
+  expect(rows).toEqual([])
 })
 
 test('clearing the profile empties the snapshots store', async ({
   app,
   browser,
 }) => {
+  await stubProviderMarks(browser)
   await app.open('/settings')
   await seedVelox(browser, { snapshots: [{ id: 'snapshot-1' }] })
 
@@ -274,6 +378,7 @@ test('v6 → v7: custom rows are deleted and a pasted provider key survives', as
   browser,
   screen,
 }) => {
+  await stubProviderMarks(browser)
   const pastedKey = ['pasted', 'key', '1234'].join('-')
   const seeded: LegacyConnection[] = [
     {
