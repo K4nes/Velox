@@ -11,6 +11,10 @@ import {
 import type { TransactionSerialized } from 'viem'
 import { TOKEN_APPROVAL_ABI } from '@/lib/offers/approval'
 import {
+  CONDUIT_CONTROLLER_ABI,
+  SEAPORT_INFORMATION_ABI,
+} from '@/lib/opensea/seaport-abi'
+import {
   parseOrderComponents,
   typedDataForLeaf,
 } from '@/lib/opensea/seaport'
@@ -47,8 +51,11 @@ const ZERO_BYTES32 = `0x${'00'.repeat(32)}`
 const CONDUIT_CONTROLLER = '0x00000000000000000000000000000000000000c1'
 const CONDUIT_ADDRESS = '0x00000000000000000000000000000000000000c2'
 const CONDUIT_KEY = `0x${'42'.repeat(32)}`
-const CONDUIT_CONTROLLER_SELECTOR = toFunctionSelector('conduitController()')
-const GET_CONDUIT_SELECTOR = toFunctionSelector('getConduit(bytes32)')
+const DOMAIN_SEPARATOR = `0x${'11'.repeat(32)}` as const
+const SEAPORT_INFORMATION_SELECTOR = toFunctionSelector(
+  SEAPORT_INFORMATION_ABI[0]
+)
+const GET_CONDUIT_SELECTOR = toFunctionSelector(CONDUIT_CONTROLLER_ABI[0])
 
 type SubmittedOrder = {
   parameters: Record<string, unknown> & {
@@ -321,9 +328,9 @@ test('a non-zero listing conduit is resolved on chain and approved', async ({
   const rpc = await mockRpc(browser, {
     url: /^http:\/\/127\.0\.0\.1:8545\/?$/,
     ethCall: {
-      [CONDUIT_CONTROLLER_SELECTOR]: encodeAbiParameters(
-        [{ type: 'address' }],
-        [CONDUIT_CONTROLLER]
+      [SEAPORT_INFORMATION_SELECTOR]: encodeAbiParameters(
+        [{ type: 'string' }, { type: 'bytes32' }, { type: 'address' }],
+        ['1.6', DOMAIN_SEPARATOR, CONDUIT_CONTROLLER]
       ),
       [GET_CONDUIT_SELECTOR]: encodeAbiParameters(
         [{ type: 'address' }, { type: 'bool' }],
@@ -366,7 +373,7 @@ test('a non-zero listing conduit is resolved on chain and approved', async ({
       }
     })
   const controllerCall = requests.find((request) =>
-    request.data.startsWith(CONDUIT_CONTROLLER_SELECTOR.toLowerCase())
+    request.data.startsWith(SEAPORT_INFORMATION_SELECTOR.toLowerCase())
   )
   expect(controllerCall?.to).toBe(SEAPORT.toLowerCase())
   const getConduitCall = requests.find((request) =>

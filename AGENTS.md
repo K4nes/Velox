@@ -43,6 +43,8 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run test:e2e:live` | Live lane through `e2e.live.config.ts` against real wallets, drops and providers. Loads `.env.e2e.local` and fails before the browser when a required value is missing, so a skipped lane cannot read as green. |
 | `npm run test:e2e:mint` | Live lane over `tests/mint/live` only. Loads the same file. The minting cases run only with `E2E_ALLOW_MINT=1`, because they spend gas; `scatter.e2e.ts` reads and needs no value, and `scatter-erc20.e2e.ts` also needs `E2E_SCATTER_ERC20_SLUG` and `E2E_SCATTER_ERC20_RPC_URL`, takes an optional `E2E_SCATTER_ERC20_LIST` name, and fails once the wallet already covers the allowance so a green lane cannot mean no approval was exercised. The script runs the lane preflight first, so a missing value fails before the browser. |
 | `npm run verify` | The check scripts, `build`, `typecheck:test`, `lint`, `test:release` and `test:e2e` in one command. The default gate; see Verify. |
+| `npm run check:seaport` | Live read-only check of Seaport and ConduitController ABI selectors, `information()`, and `getConduit()` against every configured chain's RPC. Needs no API key or wallet. |
+| `npm run check:deps` | Classifies outdated npm dependencies into safe minor/patch, E2E harness (`0.x`), Tauri-coupled, and major holds. See `DEPS.md`. |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | The app's own commands, driven against a stub upstream in `src-tauri/tests/`. Compiles the crate, so it needs `dist/` from `npm run build`. |
 
 Three test runners exist: the `e2e` package drives a headless browser, `cargo test` drives
@@ -105,6 +107,12 @@ npx e2e run --config e2e.live.config.ts tests/portfolio/live/scan.e2e.ts
 
 A change to `src/lib/scatter/` runs `npx e2e run --config e2e.live.config.ts
 tests/mint/live/scatter.e2e.ts`. It reads the live collection and needs no `E2E_*` value.
+
+A change to `src/lib/offers/`, `src/lib/listings/`, or `src/lib/opensea/seaport*.ts` runs
+`npm run check:seaport` to verify every Seaport and ConduitController selector against
+live deployed bytecode and RPCs (no `E2E_*` value needed). When an OpenSea key is set in
+`.env.e2e.local`, `node scripts/contract-record.mjs --family offerFulfillment --slug <slug>`
+and `--family listingActions --slug <slug>` record live API payloads into `tests/contract/`.
 
 CI holds no `E2E_*` secrets, so that lane cannot run there and the evidence rides in the
 pull request. The mocked lane cannot stand in for it: it answers whatever path the client
@@ -192,6 +200,12 @@ an RPC connection. Its native and wrapped swap options derive from that entry; a
 **Layout target.** Pages are designed for 1024px and wider. Below that only chrome
 collapses. Read `RULES.md` before changing page shell, panel headers, tables or rails; the
 deliberate exceptions listed there are requirements, not leftovers.
+
+## Dependencies
+
+`DEPS.md` holds the dependency upgrade policy and per-bucket verification gates. Run
+`npm run check:deps` before bumping packages, and keep upgrades out of feature or bugfix
+pull requests.
 
 ## Releases
 
