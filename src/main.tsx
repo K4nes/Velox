@@ -1,16 +1,16 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MotionConfig } from 'motion/react'
 import { AnimateUIProvider } from '@animate-ui/react/provider'
 import './index.css'
 import App from './App.tsx'
-import { ThemeProvider } from '@/components/theme/theme-provider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider>
+    <MotionConfig reducedMotion="user">
       <AnimateUIProvider>
         <App />
       </AnimateUIProvider>
-    </ThemeProvider>
+    </MotionConfig>
   </StrictMode>,
 )

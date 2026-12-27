@@ -116,7 +116,7 @@ function ConnectionRow({
       <span
         className={cn(
           'size-1.5 shrink-0 rounded-full',
-          configured ? 'bg-emerald-500' : 'bg-muted-foreground/50'
+          configured ? 'bg-success' : 'bg-muted-foreground/50'
         )}
         aria-hidden
       />

@@ -131,7 +131,7 @@ export function WalletSelect({
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search wallet name or address..."
+            placeholder="Search wallet name or address…"
             className="pl-8"
           />
         </div>
@@ -151,8 +151,15 @@ export function WalletSelect({
                 <Collapsible key={group.id} className="group/collapsible">
                   <div className="flex items-center gap-2 rounded-md px-1 py-1.5 hover:bg-accent">
                     <CollapsibleTrigger asChild>
-                      <Button variant="ghost" size="icon-sm">
-                        <ChevronRight className="size-4 transition-transform group-data-open/collapsible:rotate-90" />
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Toggle ${group.name}`}
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-4 motion-safe:transition-transform motion-safe:duration-150 ease-[var(--ease-out)] group-data-open/collapsible:rotate-90"
+                        />
                       </Button>
                     </CollapsibleTrigger>
                     {single ? null : (
@@ -162,7 +169,10 @@ export function WalletSelect({
                         aria-label={`Select all in ${group.name}`}
                       />
                     )}
-                    <span className="flex-1 truncate text-sm font-medium">
+                    <span
+                      className="min-w-0 flex-1 truncate text-sm font-medium"
+                      title={group.name}
+                    >
                       {group.name}
                     </span>
                     <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums">

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Folder, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,6 +61,11 @@ export function WalletProfilesPage() {
   const [skippedCount, setSkippedCount] = useState(0)
   const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [confirmTarget, setConfirmTarget] = useState<
+    | { kind: 'folder'; name: string; count: number }
+    | { kind: 'wallet'; id: string; label: string }
+    | null
+  >(null)
   const activeFolderIdRef = useRef('')
   const [attempted, setAttempted] = useState(false)
 
@@ -614,7 +620,11 @@ export function WalletProfilesPage() {
                       if (event.detail > 1) {
                         return
                       }
-                      void deleteFolder()
+                      setConfirmTarget({
+                        kind: 'folder',
+                        name: activeFolder.name,
+                        count: activeFolder.wallets.length,
+                      })
                     }}
                   >
                     <Trash2 />
@@ -666,10 +676,14 @@ export function WalletProfilesPage() {
                           className="h-11 hover:bg-transparent"
                         >
                           <TableCell className="px-3 text-[13px] font-medium">
-                            <span className="block truncate">{wallet.label}</span>
+                            <span className="block truncate" title={wallet.label}>
+                              {wallet.label}
+                            </span>
                           </TableCell>
                           <TableCell className="text-muted-foreground px-3 text-xs">
-                            <span className="block truncate">{wallet.address}</span>
+                            <span className="block truncate" title={wallet.address}>
+                              {wallet.address}
+                            </span>
                           </TableCell>
                           <TableCell className="px-3 text-right text-[13px] font-medium tabular-nums">
                             {wallet.balance === null
@@ -689,7 +703,11 @@ export function WalletProfilesPage() {
                                 if (event.detail > 1) {
                                   return
                                 }
-                                void removeWalletById(wallet.id)
+                                setConfirmTarget({
+                                  kind: 'wallet',
+                                  id: wallet.id,
+                                  label: wallet.label,
+                                })
                               }}
                             >
                               <Trash2 />
@@ -768,6 +786,34 @@ export function WalletProfilesPage() {
           )}
         </Card>
       </div>
+      <ConfirmDialog
+        open={confirmTarget !== null}
+        title={
+          confirmTarget?.kind === 'folder'
+            ? `Delete folder ${confirmTarget.name}`
+            : `Remove wallet ${confirmTarget?.label ?? ''}`
+        }
+        description={
+          confirmTarget?.kind === 'folder'
+            ? `This permanently deletes the folder and ${confirmTarget.count} stored ${confirmTarget.count === 1 ? 'wallet key' : 'wallet keys'} from this device.`
+            : 'This permanently removes the stored wallet private key from this device.'
+        }
+        confirmLabel={
+          confirmTarget?.kind === 'folder' ? 'Delete folder' : 'Remove wallet'
+        }
+        busy={deleting}
+        onCancel={() => setConfirmTarget(null)}
+        onConfirm={() => {
+          const target = confirmTarget
+          setConfirmTarget(null)
+          if (!target) return
+          if (target.kind === 'folder') {
+            void deleteFolder()
+          } else {
+            void removeWalletById(target.id)
+          }
+        }}
+      />
     </div>
   )
 }

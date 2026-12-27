@@ -115,7 +115,7 @@ export function MintPanel({
     <Card className="min-h-0 gap-0 py-0 @container">
       <h2 className="flex h-12 shrink-0 items-center border-b px-4 text-[13px] font-semibold">Mint Configuration</h2>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4">
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium">Wallets</span>
           <WalletSelect

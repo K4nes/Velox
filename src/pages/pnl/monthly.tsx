@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -6,6 +7,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Area } from '@/components/dither-kit/area'
 import { AreaChart } from '@/components/dither-kit/area-chart'
 import { Tooltip } from '@/components/dither-kit/tooltip'
@@ -63,6 +65,10 @@ const recordDateFormat = new Intl.DateTimeFormat('en-US', {
 
 export function PnlMonthlyPage() {
   const { records, loading, error, remove } = usePnlRecords()
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const { month, selectedDay, query, sort } = usePageStore(pnlMonthlyStore)
   const setMonth = (next: Date) => pnlMonthlyStore.set({ month: next })
   const setSelectedDay = (next: Date | undefined) =>
@@ -346,7 +352,7 @@ export function PnlMonthlyPage() {
                         if (event.detail > 1) {
                           return
                         }
-                        remove(record.id)
+                        setPendingDelete({ id: record.id, name: record.name })
                       }}
                     >
                       <Trash2 />
@@ -358,6 +364,17 @@ export function PnlMonthlyPage() {
           </TableBody>
         </Table>
       </Card>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={`Delete ${pendingDelete?.name ?? ''} record`}
+        description="This removes the saved monthly PnL snapshot from local storage."
+        confirmLabel="Delete record"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) remove(pendingDelete.id)
+          setPendingDelete(null)
+        }}
+      />
     </div>
   )
 }

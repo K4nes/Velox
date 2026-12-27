@@ -66,9 +66,9 @@ const TIER_LABELS: Record<RarityTier, string> = {
 }
 
 const TIER_TEXT: Record<RarityTier, string> = {
-  legendary: 'text-orange-700 dark:text-orange-400',
-  epic: 'text-purple-700 dark:text-purple-400',
-  rare: 'text-blue-700 dark:text-blue-400',
+  legendary: 'text-rarity-legendary',
+  epic: 'text-rarity-epic',
+  rare: 'text-rarity-rare',
   common: 'text-muted-foreground',
 }
 

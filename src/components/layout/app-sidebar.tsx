@@ -3,7 +3,6 @@ import { ChevronRight } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -21,7 +20,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
-import { ToggleTheme } from '@/components/lightswind/toggle-theme'
 import { navGroups } from '@/config/nav'
 
 export function AppSidebar() {
@@ -66,7 +64,10 @@ export function AppSidebar() {
                           >
                             <item.icon />
                             <span>{item.title}</span>
-                            <ChevronRight className="ml-auto transition-transform duration-350 ease-[cubic-bezier(0.215,0.61,0.355,1)] group-data-open/collapsible:rotate-90" />
+                            <ChevronRight
+                              aria-hidden="true"
+                              className="ms-auto motion-safe:transition-transform motion-safe:duration-150 ease-[var(--ease-out)] group-data-open/collapsible:rotate-90"
+                            />
                           </SidebarMenuButton>
                         </CollapsibleTrigger>
                         <CollapsibleContent>
@@ -108,14 +109,6 @@ export function AppSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
-      <SidebarFooter>
-        <div className="flex items-center justify-between gap-2 px-2 py-1 group-data-[collapsible=icon]:justify-center">
-          <span className="truncate text-xs text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">
-            Theme
-          </span>
-          <ToggleTheme animationType={{ toDark: 'swipe-down', toLight: 'swipe-up' }} />
-        </div>
-      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )

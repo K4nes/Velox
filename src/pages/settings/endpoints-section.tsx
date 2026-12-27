@@ -189,7 +189,7 @@ function EndpointLatency({ endpoint, needsKey, busy }: EndpointLatencyProps) {
     return (
       <span
         title={`Checked ${new Date(probe.at).toLocaleString()}`}
-        className="w-20 shrink-0 text-right font-mono text-[11px] text-emerald-600 dark:text-emerald-400"
+        className="w-20 shrink-0 text-end font-mono text-[11px] text-success"
       >
         {probe.latencyMs} ms
       </span>

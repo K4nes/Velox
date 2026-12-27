@@ -207,7 +207,10 @@ export function Inventory({
                     alt={row.name || `Token #${row.tokenId}`}
                   />
                   <div className="flex min-w-0 flex-col">
-                    <span className="max-w-[220px] truncate text-[13px] font-medium">
+                    <span
+                      className="max-w-[220px] truncate text-[13px] font-medium"
+                      title={row.name || `#${row.tokenId}`}
+                    >
                       {row.name || `#${row.tokenId}`}
                     </span>
                     <span className="text-muted-foreground text-xs tabular-nums">
@@ -221,7 +224,10 @@ export function Inventory({
               </TableCell>
               <TableCell className="px-3">
                 <div className="flex flex-col">
-                  <span className="max-w-[180px] truncate text-[13px]">
+                  <span
+                    className="max-w-[180px] truncate text-[13px]"
+                    title={row.owner.label}
+                  >
                     {row.owner.label}
                   </span>
                   <span className="text-muted-foreground font-mono text-xs">

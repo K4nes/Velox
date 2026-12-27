@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Image as ImageIcon, Search, Trash2 } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Area } from '@/components/dither-kit/area'
 import { AreaChart } from '@/components/dither-kit/area-chart'
 import { Tooltip } from '@/components/dither-kit/tooltip'
@@ -117,6 +118,10 @@ function emptyMessage(
 
 export function PnlLifetimePage() {
   const { records, loading, error, remove } = usePnlRecords()
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string
+    name: string
+  } | null>(null)
   const { query, sort } = usePageStore(pnlLifetimeStore)
   const setQuery = (next: string) => pnlLifetimeStore.set({ query: next })
   const setSort = (next: string) => pnlLifetimeStore.set({ sort: next })
@@ -477,7 +482,7 @@ export function PnlLifetimePage() {
                         if (event.detail > 1) {
                           return
                         }
-                        remove(row.id)
+                        setPendingDelete({ id: row.id, name: row.name })
                       }}
                     >
                       <Trash2 />
@@ -489,6 +494,17 @@ export function PnlLifetimePage() {
           </TableBody>
         </Table>
       </Card>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={`Delete ${pendingDelete?.name ?? ''} latest check`}
+        description="This removes the latest saved PnL check for this collection from local storage."
+        confirmLabel="Delete check"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) remove(pendingDelete.id)
+          setPendingDelete(null)
+        }}
+      />
     </div>
   )
 }

@@ -310,10 +310,33 @@ Do not normalise these:
 
 ## Theme
 
-`ThemeProvider` in `components/theme/theme-provider.tsx` is the single source of
-truth for theme state. Only it touches the theme's `localStorage` entry and the `dark`
-class. Other preferences keep their own key and their own owner, as `wallet-chain` does
-in `wallet-profiles`.
+Velox is dark-only. `index.html` sets `<html class="dark">` and `src/index.css` declares
+the dark palette directly on `:root` with `color-scheme: dark`. Do not reintroduce a light
+theme toggle or `ThemeProvider`. Other preferences keep their own key and their own owner,
+as `wallet-chain` does in `wallet-profiles`.
+
+## Frontend Interface Design Spec
+
+- **Layout and information:** no boxes inside boxes, no nested cards, no extra dividers;
+  no taglines, subtitles, secondary labels, or explanatory text; separate levels of content
+  with alignment and spacing.
+- **Visuals, color, and whitespace:** no gradients, saturated colors, neon colors, or
+  complex shadows; headings bolder and higher-contrast than lighter/paler body text; generous
+  1.5× whitespace.
+- **Type, grid, and icons:** headings 18px bold (600/700), body 14px or 16px regular (400)
+  or medium (500); every spacing value a whole multiple of 4px; corner radius 8px–40px by
+  component size and level; icons from `reicon-react` (`ReiconFrame`: 18px glyph, 1.5px
+  stroke width inside a transparent 24px × 24px frame).
+- **Interaction and desktop menus:** hide secondary action buttons by default and reveal
+  them by intent (`IntentSurface` / `IntentActions`); desktop multi-level menus
+  (`DesktopSubmenu`) use open delay, close delay, and a safe triangle from pointer to
+  submenu corners.
+- **Motion:** use `--ease-out`, `--ease-in-out`, and `--ease-drawer` tokens in
+  `src/index.css`; compositor-safe `transform`/`opacity`/`clip-path` only; ship
+  `prefers-reduced-motion` and `@media (hover: hover) and (pointer: fine)` with every
+  interaction.
+- **Render acceptance:** verify alignment, line wrapping, whitespace, and overlap in the
+  real rendered browser page.
 
 ## Verification
 

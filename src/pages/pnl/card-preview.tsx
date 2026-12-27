@@ -89,7 +89,7 @@ function PriceChip({ price, priceLoading, className }: PriceChipProps) {
       className={cn(
         'bg-pnl-overlay text-pnl-on-image-muted shrink-0 whitespace-nowrap',
         className,
-        priceLoading && 'animate-pulse',
+        priceLoading && 'motion-safe:animate-pulse',
       )}
     >
       ETH/USDT {price === null ? '—' : currency.format(price)}

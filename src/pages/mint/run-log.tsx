@@ -42,12 +42,12 @@ export function ExecutionLogPopover({
           </PopoverTitle>
           <PopoverDescription className="text-xs">
             {label}
-            <span className="block truncate font-mono text-xs">
+            <span className="block truncate font-mono text-xs" title={address}>
               {address}
             </span>
           </PopoverDescription>
         </PopoverHeader>
-        <div className="bg-muted/50 max-h-72 overflow-y-auto rounded-md p-2.5">
+        <div className="bg-muted/50 max-h-72 overflow-y-auto overscroll-contain rounded-md p-2.5">
           <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
             {error}
           </p>

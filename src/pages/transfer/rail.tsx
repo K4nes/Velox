@@ -85,7 +85,7 @@ export function TransferRail({
           <Badge variant="secondary">{countLabel}</Badge>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
           <div className="flex flex-col gap-3">
             <h2
               id="destination-wallet-label"

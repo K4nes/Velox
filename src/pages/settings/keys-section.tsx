@@ -357,7 +357,7 @@ function ProbeBadge({ probe }: { probe: ProbeResult }) {
       <Badge
         variant="outline"
         title={probe.detail}
-        className="shrink-0 border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-400"
+        className="shrink-0 border-warning/40 bg-warning/10 text-[11px] text-warning"
       >
         Rate limited
       </Badge>
@@ -369,7 +369,7 @@ function ProbeBadge({ probe }: { probe: ProbeResult }) {
       <Badge
         variant="outline"
         title={probe.warning ?? probe.detail}
-        className="shrink-0 border-emerald-500/30 bg-emerald-500/10 font-mono text-[11px] text-emerald-600 dark:text-emerald-400"
+        className="shrink-0 border-success/30 bg-success/10 font-mono text-[11px] text-success"
       >
         {probe.latencyMs} ms
       </Badge>
