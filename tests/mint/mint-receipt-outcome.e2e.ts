@@ -33,6 +33,15 @@ type RpcRequest = {
 const sendsOf = (events: MintEvent[]) =>
   events.filter((event) => event.kind === 'send')
 
+async function openExecutionLog(screen: Screen, walletAddress: string) {
+  await screen
+    .getByRole('button', { name: `Show execution log for ${walletAddress}` })
+    .click()
+  const log = screen.getByRole('dialog')
+  await expect(log.getByText('Execution log')).toBeVisible()
+  return log
+}
+
 async function openNativeTask(options: {
   app: WebApp
   browser: Browser
@@ -221,6 +230,15 @@ test('a repriced replacement confirms the mint with its own hash', async ({
 
   // The row's hash is the replacement's, because that is the transaction that
   // mined and carried this mint.
+  const link = row.getByRole('link', { name: /Tx Hash/ })
+  await expect(link).toBeVisible()
+  expect({
+    href: await link.getAttribute('href'),
+    label: await link.getAttribute('aria-label'),
+  }).toEqual({
+    href: `https://robinhoodchain.blockscout.com/tx/${REPLACEMENT_HASH}`,
+    label: `Tx Hash ${REPLACEMENT_HASH.slice(0, 10)}, opens in new tab`,
+  })
   await screen
     .getByRole('button', { name: `Show execution log for ${wallet.address}` })
     .click()
@@ -244,6 +262,12 @@ test('a cancelled replacement fails the row and releases the stage', async ({
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
+
+  const log = await openExecutionLog(screen, wallet.address)
+  await expect(log).toContainText(
+    `Mint replaced by ${REPLACEMENT_HASH}; the replacement did not mint this stage.`
+  )
+  await browser.keyboard.press('Escape')
 
   // The cancel filled the nonce slot without minting, so the stage is free again.
   await screen.getByRole('button', { name: 'Check' }).click()

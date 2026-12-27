@@ -11,6 +11,14 @@ import { toActiveListing } from '@/lib/opensea'
 // over it as-is.
 type Recording = { recordedAt: string; url: string; body: unknown }
 
+type RawListing = {
+  order_hash: string
+  asset: { contract: string; identifier: string }
+  price: { current: { value: string } }
+  protocol_data: { parameters: { endTime: string } }
+  status?: string
+}
+
 const recording: Recording = JSON.parse(
   readFileSync(join(import.meta.dirname, 'collectionListings.json'), 'utf8')
 )
@@ -25,7 +33,7 @@ test('every recorded collection listing parses into a cancellable listing', () =
   // path would otherwise parse into nothing and read as a contract failure.
   expect(recording.url).toContain('/listings/collection/')
 
-  const listings = listingsOf(recording.body)
+  const listings = listingsOf(recording.body) as RawListing[]
   expect(listings.length).toBeGreaterThan(0)
 
   // The parser's clock is the recording's own, so `expiresAtSec` proves the end
@@ -40,6 +48,19 @@ test('every recorded collection listing parses into a cancellable listing', () =
     expect(listing).not.toBeNull()
     const parsed = listing as NonNullable<typeof listing>
 
+    expect({
+      orderHash: parsed.orderHash,
+      contract: parsed.contract.toLowerCase(),
+      tokenId: parsed.tokenId,
+      priceWei: parsed.priceWei,
+      expiresAtSec: parsed.expiresAtSec,
+    }).toEqual({
+      orderHash: raw.order_hash,
+      contract: raw.asset.contract.toLowerCase(),
+      tokenId: raw.asset.identifier,
+      priceWei: BigInt(raw.price.current.value),
+      expiresAtSec: Number(raw.protocol_data.parameters.endTime),
+    })
     expect(parsed.orderHash).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(parsed.contract).toMatch(/^0x[0-9a-f]{40}$/i)
     expect(parsed.tokenId).toMatch(/^\d+$/)
