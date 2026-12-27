@@ -45,6 +45,7 @@ export type LegacyPnlRecord = {
   ethPriceUsd: number | null
   truncated: boolean
   unpriced: boolean
+  breakdown?: unknown
 }
 
 /** A connection row as version 5 wrote it, provider id included. */
@@ -62,10 +63,12 @@ export type LegacyConnection = {
 
 export type LegacyProfileSeed = {
   /** The database version the profile sat at before the app opens it. */
-  version: 3 | 5 | 6
+  version: 3 | 4 | 5 | 6
   secrets: LegacySecret[]
   pnlRecords: LegacyPnlRecord[]
   connections: LegacyConnection[]
+  /** Skips the `pnl-records` store, as a profile that never had it. */
+  omitPnlRecordsStore?: boolean
 }
 
 /**
@@ -98,7 +101,7 @@ export async function seedLegacyProfile(
       if (!db.objectStoreNames.contains('snapshots')) {
         db.createObjectStore('snapshots', { keyPath: 'id' })
       }
-      if (!db.objectStoreNames.contains('pnl-records')) {
+      if (!data.omitPnlRecordsStore && !db.objectStoreNames.contains('pnl-records')) {
         db.createObjectStore('pnl-records', { keyPath: 'id' })
       }
       if (data.version >= 5 && !db.objectStoreNames.contains('connections')) {
@@ -121,7 +124,9 @@ export async function seedLegacyProfile(
     }
 
     await write('secrets', data.secrets)
-    await write('pnl-records', data.pnlRecords)
+    if (!data.omitPnlRecordsStore) {
+      await write('pnl-records', data.pnlRecords)
+    }
     await write('connections', data.connections)
 
     db.close()
