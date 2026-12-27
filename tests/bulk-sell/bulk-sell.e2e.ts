@@ -1,6 +1,11 @@
 import { test } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { parseUnits } from 'viem'
+import { parseUnits, recoverTypedDataAddress } from 'viem'
+import {
+  cancelTypedData,
+  parseOrderComponents,
+  typedDataForLeaf,
+} from '@/lib/opensea/seaport'
 import { mintWallets, openseaConnection, walletFolder } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
 import { holdingsFixture, holdingsSpread } from '../support/fixtures/holdings'
@@ -43,6 +48,8 @@ test('selection and price gate the listing run', async ({
   // beyond the one this run made.
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
 
   const listed: string[] = []
   await browser.route(
@@ -116,6 +123,8 @@ test('one token spelled two ways is one row', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await guardOpenSeaHost(browser)
+
   await mockCollection(browser, {
     slug: SLUG,
     body: collectionFixture({
@@ -164,10 +173,21 @@ test('page state survives a round trip through another page', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await guardOpenSeaHost(browser)
+
   // The order submit answers only when the test releases it, so the run stays
   // in flight while the operator visits another page.
   const released = Promise.withResolvers<void>()
-  const submissions: string[] = []
+  const submissions: {
+    url: string
+    body: {
+      parameters?: Record<string, unknown> & {
+        totalOriginalConsiderationItems?: unknown
+      }
+      protocol_address?: unknown
+      signature?: unknown
+    }
+  }[] = []
 
   await browser.route(
     /\/api\/v2\/(?:listings\/actions|orders\/.*\/seaport\/listings)$/,
@@ -197,7 +217,16 @@ test('page state survives a round trip through another page', async ({
         return
       }
 
-      submissions.push(route.request.url)
+      submissions.push({
+        url: route.request.url,
+        body: JSON.parse(route.request.postData ?? '{}') as {
+          parameters?: Record<string, unknown> & {
+            totalOriginalConsiderationItems?: unknown
+          }
+          protocol_address?: unknown
+          signature?: unknown
+        },
+      })
       await released.promise
       await route.fulfill({
         status: 200,
@@ -304,7 +333,28 @@ test('page state survives a round trip through another page', async ({
 
   await expect(row).toContainText('Listed')
   await expect(screen.getByText('1 of 1 listed')).toBeVisible()
-  expect(submissions.length).toBe(1)
+  expect(submissions).toHaveLength(1)
+  const submission = submissions[0]
+  if (submission === undefined) throw new Error('no listing submission')
+  expect(String(submission.body.protocol_address).toLowerCase()).toBe(
+    SEAPORT.toLowerCase(),
+  )
+  const submittedOrder = parseOrderComponents(submission.body.parameters)
+  expect(submittedOrder.offer[0]?.itemType).toBe(2)
+  expect(submittedOrder.offer[0]?.identifierOrCriteria).toBe('7')
+  expect(submission.body.parameters?.totalOriginalConsiderationItems).toBe(
+    submittedOrder.consideration.length,
+  )
+  const recovered = await recoverTypedDataAddress({
+    ...typedDataForLeaf(submittedOrder, {
+      name: 'Seaport',
+      version: '1.6',
+      chainId: 4663,
+      verifyingContract: SEAPORT,
+    }),
+    signature: String(submission.body.signature) as `0x${string}`,
+  })
+  expect(recovered.toLowerCase()).toBe(wallet.address.toLowerCase())
   expect(holdings.count).toBe(1)
   expect(collection.count).toBe(1)
 })
@@ -319,7 +369,11 @@ test('the cancel tab withdraws an active listing in one click', async ({
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
   const nowSec = Math.floor(Date.now() / 1000)
-  const cancels: { url: string; signature: unknown }[] = []
+  const feeRecipient = '0x00000000000000000000000000000000000000f1'
+  const conduitKey = `0x${'42'.repeat(32)}`
+  const cancels: { url: string; body: { offererSignature?: unknown } }[] = []
+
+  await guardOpenSeaHost(browser)
 
   await mockCollection(browser, {
     slug: SLUG,
@@ -349,6 +403,8 @@ test('the cancel tab withdraws an active listing in one click', async ({
           priceWei: '10000000000000000',
           startTimeSec: nowSec - 3_600,
           expirationTimeSec: nowSec + 7 * 86_400,
+          conduitKey,
+          fees: [{ amountWei: '100000000000000', recipient: feeRecipient }],
         },
         {
           tokenId: '2',
@@ -356,6 +412,8 @@ test('the cancel tab withdraws an active listing in one click', async ({
           priceWei: '10000000000000000',
           startTimeSec: nowSec - 3_600,
           expirationTimeSec: nowSec + 9 * 86_400,
+          conduitKey,
+          fees: [{ amountWei: '100000000000000', recipient: feeRecipient }],
         },
       ],
     }),
@@ -364,7 +422,10 @@ test('the cancel tab withdraws an active listing in one click', async ({
     /\/api\/v2\/orders\/chain\/[^/]+\/protocol\/0x[0-9a-fA-F]{40}\/0x[0-9a-fA-F]{64}\/cancel$/,
     async (route) => {
       const posted = JSON.parse(route.request.postData ?? '{}')
-      cancels.push({ url: route.request.url, signature: posted.offererSignature })
+      cancels.push({
+        url: route.request.url,
+        body: posted as { offererSignature?: unknown },
+      })
       await route.fulfill({
         status: 200,
         json: {
@@ -436,11 +497,24 @@ test('the cancel tab withdraws an active listing in one click', async ({
   await expect(screen.getByText(/^expires \d+d$/)).toBeVisible()
 
   expect(cancels.length).toBe(1)
-  expect(cancels[0]?.url).toContain(CANCEL_ORDER_HASH)
-  expect(cancels[0]?.url).not.toContain(KEPT_ORDER_HASH)
+  const cancel = cancels[0]
+  if (cancel === undefined) throw new Error('no cancel request')
+  expect(cancel.url).toContain(CANCEL_ORDER_HASH)
+  expect(cancel.url).not.toContain(KEPT_ORDER_HASH)
   // The offerer signed the order hash itself, so the request carries a 65-byte
   // signature and not a copy of the order terms.
-  expect(String(cancels[0]?.signature)).toMatch(/^0x[0-9a-fA-F]{130}$/)
+  const signature = String(cancel.body.offererSignature)
+  expect(signature).toMatch(/^0x[0-9a-fA-F]{130}$/)
+  expect(cancel.body).toEqual({ offererSignature: signature })
+  const recovered = await recoverTypedDataAddress({
+    ...cancelTypedData({
+      chainId: 4663,
+      protocolAddress: SEAPORT,
+      orderHash: CANCEL_ORDER_HASH,
+    }),
+    signature: signature as `0x${string}`,
+  })
+  expect(recovered.toLowerCase()).toBe(wallet.address.toLowerCase())
 
   // Nothing reloaded: the scanned inventory is still on screen beside the rail.
   await expect(screen.getByRole('row')).toHaveCount(17)

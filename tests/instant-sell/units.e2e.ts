@@ -26,6 +26,14 @@ import {
 import { mockRpc, word } from '../support/rpc'
 import { scanCollection } from '../support/scan'
 import { seedVelox } from '../support/seed'
+import {
+  decodeFulfillmentCall,
+  expectFulfillmentBody,
+  FULFILL_SELECTOR,
+  MATCH_SELECTOR,
+  sentTransactions,
+} from './fulfillment-assertions'
+import type { FulfillmentRequest } from './fulfillment-assertions'
 
 const SLUG = 'instant-units'
 const CONTRACT = '0x00000000000000000000000000000000000000bb'
@@ -37,8 +45,6 @@ const ROGUE_PROTOCOL = '0x00000000000000000000000000000000000000e1'
 const IS_APPROVED_FOR_ALL = '0xe985e9c5'
 const UNIT_PRICE = parseUnits('0.1', 18)
 const UNIT_FEE = parseUnits('0.01', 18)
-
-type FulfillmentRequest = { units_to_fill: unknown }
 
 async function mockFulfillment(
   browser: Browser,
@@ -74,6 +80,8 @@ test('a five-unit token fills a five-unit bid in one sale', async ({
   const folder = walletFolder('Instant Units Five')
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
 
   const bodies: FulfillmentRequest[] = []
   const offer = collectionOfferFixture({
@@ -145,9 +153,28 @@ test('a five-unit token fills a five-unit bid in one sale', async ({
     screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
   ).toBeDisabled()
   expect(bodies).toHaveLength(1)
-  expect(bodies[0]?.units_to_fill).toBe(5)
+  expectFulfillmentBody(bodies[0], {
+    offer,
+    fulfiller: wallet.address,
+    contract: CONTRACT,
+    tokenId: TOKEN_ID,
+    units: 5,
+  })
   expect(typeof bodies[0]?.units_to_fill).toBe('number')
   expect(rpc.count('eth_sendRawTransaction')).toBe(1)
+  const txs = sentTransactions(rpc)
+  expect(txs).toHaveLength(1)
+  const tx = txs[0]
+  if (tx === undefined) throw new Error('no fulfillment transaction')
+  expect(tx.to?.toLowerCase()).toBe(SEAPORT.toLowerCase())
+  expect(tx.value ?? 0n).toBe(0n)
+  const call = decodeFulfillmentCall(tx)
+  expect(call.selector).toBe(FULFILL_SELECTOR.toLowerCase())
+  expect(call.functionName).toBe('fulfillAdvancedOrder')
+  expect(call.orders[0]?.numerator).toBe(5n)
+  expect(call.orders[0]?.denominator).toBe(5n)
+  expect(call.criteriaResolvers[0]?.identifier).toBe(BigInt(TOKEN_ID))
+  expect(call.recipient.toLowerCase()).toBe(wallet.address.toLowerCase())
 })
 
 test('a two-unit bid fills two of five and leaves the rest sellable', async ({
@@ -158,6 +185,8 @@ test('a two-unit bid fills two of five and leaves the rest sellable', async ({
   const folder = walletFolder('Instant Units Two')
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
 
   const bodies: FulfillmentRequest[] = []
   // A five-unit order with two units left: the order's own terms keep the five,
@@ -224,8 +253,28 @@ test('a two-unit bid fills two of five and leaves the rest sellable', async ({
 
   await expect(screen.getByText(/^2 of 5 sold/)).toBeVisible()
   await expect(box).toBeEnabled()
-  expect(bodies[0]?.units_to_fill).toBe(2)
+  expect(bodies).toHaveLength(1)
+  expectFulfillmentBody(bodies[0], {
+    offer,
+    fulfiller: wallet.address,
+    contract: CONTRACT,
+    tokenId: TOKEN_ID,
+    units: 2,
+  })
   expect(rpc.count('eth_sendRawTransaction')).toBe(1)
+  const txs = sentTransactions(rpc)
+  expect(txs).toHaveLength(1)
+  const tx = txs[0]
+  if (tx === undefined) throw new Error('no fulfillment transaction')
+  expect(tx.to?.toLowerCase()).toBe(SEAPORT.toLowerCase())
+  expect(tx.value ?? 0n).toBe(0n)
+  const call = decodeFulfillmentCall(tx)
+  expect(call.selector).toBe(FULFILL_SELECTOR.toLowerCase())
+  expect(call.functionName).toBe('fulfillAdvancedOrder')
+  expect(call.orders[0]?.numerator).toBe(2n)
+  expect(call.orders[0]?.denominator).toBe(5n)
+  expect(call.criteriaResolvers[0]?.identifier).toBe(BigInt(TOKEN_ID))
+  expect(call.recipient.toLowerCase()).toBe(wallet.address.toLowerCase())
 })
 
 test('an offer on an unknown protocol never reaches an approval', async ({
@@ -237,6 +286,8 @@ test('an offer on an unknown protocol never reaches an approval', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await guardOpenSeaHost(browser)
+
   const bodies: FulfillmentRequest[] = []
   const offer = collectionOfferFixture({
     contract: CONTRACT,
@@ -245,7 +296,6 @@ test('an offer on an unknown protocol never reaches an approval', async ({
     remaining: 1,
   })
 
-  await guardOpenSeaHost(browser)
   await mockCollection(browser, {
     slug: SLUG,
     body: collectionFixture({
@@ -317,6 +367,7 @@ test('matchAdvancedOrders fills a collection offer with a seller counter-order',
     feePerUnitWei: UNIT_FEE,
     remaining: 1,
   })
+  const bodies: FulfillmentRequest[] = []
 
   await guardOpenSeaHost(browser)
   await mockCollection(browser, {
@@ -337,6 +388,9 @@ test('matchAdvancedOrders fills a collection offer with a seller counter-order',
     body: { offers: [offer], next: null } as unknown as JsonValue,
   })
   await browser.route(/\/api\/v2\/offers\/fulfillment_data$/, async (route) => {
+    bodies.push(
+      JSON.parse(route.request.postData ?? '{}') as FulfillmentRequest,
+    )
     await route.fulfill({
       status: 200,
       json: offerMatchFulfillmentFixture({
@@ -373,7 +427,38 @@ test('matchAdvancedOrders fills a collection offer with a seller counter-order',
   await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
 
   await expect(screen.getByText(/^1 of 1 sold · 0\.09 ETH$/)).toBeVisible()
+  expect(bodies).toHaveLength(1)
+  expectFulfillmentBody(bodies[0], {
+    offer,
+    fulfiller: wallet.address,
+    contract: CONTRACT,
+    tokenId: TOKEN_ID,
+    units: 1,
+  })
   expect(rpc.count('eth_sendRawTransaction')).toBe(1)
+  const txs = sentTransactions(rpc)
+  expect(txs).toHaveLength(1)
+  const tx = txs[0]
+  if (tx === undefined) throw new Error('no fulfillment transaction')
+  expect(tx.to?.toLowerCase()).toBe(SEAPORT.toLowerCase())
+  expect(tx.value ?? 0n).toBe(0n)
+  const call = decodeFulfillmentCall(tx)
+  expect(call.selector).toBe(MATCH_SELECTOR.toLowerCase())
+  expect(call.functionName).toBe('matchAdvancedOrders')
+  expect(call.orders).toHaveLength(2)
+  expect(call.orders[0]?.parameters.offer[0]?.itemType).toBe(0)
+  expect(call.orders[0]?.numerator).toBe(1n)
+  expect(call.orders[0]?.denominator).toBe(1n)
+  expect(call.orders[1]?.parameters.offer[0]?.itemType).toBe(3)
+  expect(call.orders[1]?.parameters.offer[0]?.identifierOrCriteria).toBe(
+    BigInt(TOKEN_ID)
+  )
+  expect(call.orders[1]?.parameters.offer[0]?.startAmount).toBe(1n)
+  expect(call.criteriaResolvers[0]).toMatchObject({
+    orderIndex: 0n,
+    identifier: BigInt(TOKEN_ID),
+  })
+  expect(call.recipient.toLowerCase()).toBe(wallet.address.toLowerCase())
 })
 
 test('matchAdvancedOrders refuses a counter-order paying another recipient', async ({
