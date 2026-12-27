@@ -19,9 +19,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
       - name: open the empty draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,12 +51,17 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - uses: dtolnay/rust-toolchain@1.98.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/target/.tauri
+          key: tauri-tools-windows-${{ hashFiles('package-lock.json') }}
+          restore-keys: tauri-tools-windows-
 
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
       # Two gates before the build costs five minutes. The tag must name the
       # version `package.json` holds, because the manifest points at
@@ -156,15 +158,20 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - uses: dtolnay/rust-toolchain@1.98.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/target/.tauri
+          key: tauri-tools-linux-${{ hashFiles('package-lock.json') }}
+          restore-keys: tauri-tools-linux-
 
       - name: install the Linux build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends -qq \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
             libayatana-appindicator3-dev \
@@ -172,13 +179,9 @@ jobs:
             patchelf \
             libxdo-dev \
             libssl-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
             desktop-file-utils
 
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
 
       # The entry is generated from a template, so its validator runs before the
       # twenty-minute build. The 0.4.0 job failed here, post-build.
