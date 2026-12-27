@@ -48,7 +48,7 @@ function build(version) {
   const privateKey = process.env.TAURI_SIGNING_PRIVATE_KEY
   if (!privateKey) {
     fail(
-      'TAURI_SIGNING_PRIVATE_KEY is not set; put the release key at %USERPROFILE%\\.velox\\velox-updater.key and export that path (README.md, Desktop app and updates).',
+      'TAURI_SIGNING_PRIVATE_KEY is not set; put the release key at %USERPROFILE%\\.velox\\velox-updater.key and export that path (RELEASES.md, Desktop releases).',
     )
   }
 

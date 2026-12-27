@@ -34,7 +34,7 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run typecheck:test` | Type-checks `tests/` and the e2e configs with `tsconfig.test.json`. |
 | `npm run build:desktop` | `tauri build`. Builds `dist/`, embeds it, and bundles the platform's installer: the NSIS installer under `.../bundle/nsis/` on Windows, or the AppImage under `.../bundle/appimage/` on Linux. Needs the Rust toolchain; Windows also needs the C++ build tools. |
 | `npm run release:desktop` | Windows release build: signs the NSIS installer with the updater key, writes `latest.json` beside it, and prints the commands that tag the commit and open a draft release. `-- --draft` opens that draft itself; `-- --dry-run` prints the command without building. Needs `TAURI_SIGNING_PRIVATE_KEY`; `VELOX_WIN_CERT_THUMBPRINT` and `VELOX_WIN_TIMESTAMP_URL` add Authenticode. |
-| `npm run release:linux` | Linux release build: builds and signs the AppImage, reads its `X-AppImage-Version`, verifies the signature and manifest, and writes `latest-linux.json` beside it. Refuses a build host other than Ubuntu 22.04 or Debian 12 unless `VELOX_ALLOW_NON_BASELINE=1`; `-- --dry-run` prints paths and config without building. Needs `TAURI_SIGNING_PRIVATE_KEY`. |
+| `npm run release:linux` | Linux release build: builds and signs the AppImage, reads its `X-AppImage-Version`, verifies the signature and manifest, and writes `latest-linux.json` beside it. Refuses a build host other than Ubuntu 24.04 or Debian 13 unless `VELOX_ALLOW_NON_BASELINE=1`; `-- --dry-run` prints paths and config without building. Needs `TAURI_SIGNING_PRIVATE_KEY`. |
 | `npm run release:verify` | Windows-only re-check of the NSIS installer, its `.sig` and `latest.json` without rebuilding. |
 | `npm run test:release` | Unit tests for the release manifest and the page-state store in `scripts/`. |
 | `npm run lint` | oxlint. |
@@ -206,12 +206,6 @@ single-owner rule for parallel `CHANGELOG.md` slices. Read it before cutting a r
   run.
 - Reviews follow `REVIEW.md`: defects only, with a failure scenario and impact.
 
-## Agent skills
+## Issue tracker
 
-### Issue tracker
-
-Issues live in the `K4nes/Velox` GitHub repository and are managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Domain docs
-
-Single-context: read `GLOSSARY.md` at the repo root and decisions under `docs/adr/`. See `docs/agents/domain.md`.
+Issues live in the `K4nes/Velox` GitHub repository and are managed with the `gh` CLI.
