@@ -8,6 +8,19 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-27
+
+### Fixed
+
+- Instant Sell supports OpenSea collection offers routed through Seaport
+  `matchAdvancedOrders` with a seller counter-order and ERC-20 fees, validating
+  both orders, criteria resolvers, fulfillment bounds, recipient, and the
+  counter-order conduit key ([#174]).
+- Same-day PnL rechecks preserve the stored `ethPriceUsd` quote when replacing
+  a complete record without a fresh quote ([#176]).
+- Transfer runs report the replacement transaction hash on replaced receipts
+  instead of the original hash ([#176]).
+
 ## [0.4.4] - 2026-12-23
 
 ### Fixed
@@ -340,7 +353,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/K4nes/Velox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/K4nes/Velox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/K4nes/Velox/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/K4nes/Velox/compare/v0.4.1...v0.4.2
@@ -391,3 +405,5 @@ consolidated into a single entry.
 [#155]: https://github.com/K4nes/Velox/pull/155
 [#156]: https://github.com/K4nes/Velox/pull/156
 [#162]: https://github.com/K4nes/Velox/pull/162
+[#174]: https://github.com/K4nes/Velox/pull/174
+[#176]: https://github.com/K4nes/Velox/pull/176
