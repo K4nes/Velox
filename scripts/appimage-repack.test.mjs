@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { appimagetoolArgs, signArgs } from './appimage-repack.mjs'
 
-test('the repack asks appimagetool for zstd with 1 MiB blocks at level 22', () => {
+test('the repack asks appimagetool for zstd with 1 MiB blocks at level 19', () => {
   assert.deepEqual(
     appimagetoolArgs({
       appDir: '/bundle/Velox.AppDir',
@@ -13,7 +13,7 @@ test('the repack asks appimagetool for zstd with 1 MiB blocks at level 22', () =
       '--mksquashfs-opt=-b',
       '--mksquashfs-opt=1048576',
       '--mksquashfs-opt=-Xcompression-level',
-      '--mksquashfs-opt=22',
+      '--mksquashfs-opt=19',
       '/bundle/Velox.AppDir',
       '/bundle/Velox_0.3.0_amd64.AppImage',
     ],

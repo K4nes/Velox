@@ -120,7 +120,7 @@ function build() {
 }
 
 // Tauri writes zstd with 128 KiB blocks, which leaves the stock AppImage at
-// 116.6 MB locally. Repack the same AppDir at 1 MiB blocks and level 22 with
+// 116.6 MB locally. Repack the same AppDir at 1 MiB blocks and level 19 with
 // the appimagetool Tauri already cached; the desktop entry and its
 // X-AppImage-Version live in the AppDir, so readAppImageVersion still holds.
 // The repack invalidates the bundle's signature, so sign the new bytes after.
