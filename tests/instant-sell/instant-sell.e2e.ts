@@ -38,11 +38,7 @@ test('one bid covers one selected token', async ({
   const folder = walletFolder('Instant Sell')
   const [wallet] = mintWallets(1, folder.id)
 
-  // Registered first, so the specific mocks below win: any OpenSea path they
-  // do not answer is aborted rather than reaching the live API.
-  await browser.route('https://api.opensea.io/**', async (route) => {
-    await route.abort()
-  })
+  await guardOpenSeaHost(browser)
 
   const collection = await mockCollection(browser, {
     slug: SLUG,
@@ -59,7 +55,6 @@ test('one bid covers one selected token', async ({
   })
   const offers = await mockCollectionOffers(browser, {
     slug: SLUG,
-    // The fixture types `consideration` as `unknown[]`, which JsonValue rejects.
     body: offerLadderFixture({
       contract: CONTRACT,
       tokenId: TOKEN_ID,
@@ -145,9 +140,7 @@ test('page state survives a round trip through another page', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
-  await browser.route('https://api.opensea.io/**', async (route) => {
-    await route.abort()
-  })
+  await guardOpenSeaHost(browser)
 
   const collection = await mockCollection(browser, {
     slug: SLUG,
@@ -164,8 +157,7 @@ test('page state survives a round trip through another page', async ({
   })
 
   // Two currencies, so the rail renders the picker and the operator's pick has
-  // a visible effect. The fixture keeps every money item on the zero address,
-  // so the second ladder moves its own to a different address.
+  // a visible effect.
   const eth = offerLadderFixture({
     contract: CONTRACT,
     tokenId: TOKEN_ID,
@@ -175,7 +167,7 @@ test('page state survives a round trip through another page', async ({
     contract: CONTRACT,
     tokenId: TOKEN_ID,
     count: 12,
-    currency: { symbol: 'WETH' },
+    currency: { address: WETH_ADDRESS, symbol: 'WETH' },
   })
   await mockCollectionOffers(browser, {
     slug: SLUG,
@@ -185,16 +177,6 @@ test('page state survives a round trip through another page', async ({
         ...weth.offers.map((offer, index) => ({
           ...offer,
           order_hash: `0x${(index + 17).toString(16).padStart(64, '0')}`,
-          protocol_data: {
-            ...offer.protocol_data,
-            parameters: {
-              ...offer.protocol_data.parameters,
-              offer: offer.protocol_data.parameters.offer.map((item) => ({
-                ...item,
-                token: WETH_ADDRESS,
-              })),
-            },
-          },
         })),
       ],
       next: null,
