@@ -36,6 +36,7 @@ test('a pasted destination arms the transfer', async ({
   const folder = walletFolder('Transfer')
   const [wallet] = mintWallets(1, folder.id)
 
+  await guardOpenSeaHost(browser)
   await mockCollection(browser, {
     slug: SLUG,
     body: collectionFixture({
@@ -103,6 +104,7 @@ test('page state survives a round trip through another page', async ({
   const folder = walletFolder('Transfer Keep')
   const [wallet] = mintWallets(1, folder.id)
 
+  await guardOpenSeaHost(browser)
   await mockCollection(browser, {
     slug: SLUG,
     body: collectionFixture({
