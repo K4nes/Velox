@@ -8,6 +8,27 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-27
+
+### Fixed
+
+- Instant Sell and Bulk Sell resolve the Seaport conduit controller through
+  `information()` instead of the non-existent `conduitController()` selector,
+  fixing on-chain reverts when approving offers or listings with a non-zero
+  conduit key ([#184]).
+
+### Changed
+
+- Code-split non-landing routes with lazy loading and sidebar hover/focus
+  preloading, defer startup update checks past first paint, and hide the
+  desktop window until initial page load finishes ([#183]).
+- Speed up CI release builds with Rust toolchain ordering before caching,
+  Tauri tool caching, trimmed Linux apt dependencies, stripped release
+  symbols, and zstd level 19 AppImage repacking ([#183]).
+- Upgrade the E2E harness (`e2e@0.26.1`, `@e2e-dev/web@0.17.2`) and safe
+  minor/patch dependencies, and add `npm run check:seaport` and
+  `npm run check:deps` maintenance checks ([#184]).
+
 ## [0.4.5] - 2026-12-27
 
 ### Fixed
@@ -353,7 +374,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/K4nes/Velox/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/K4nes/Velox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/K4nes/Velox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/K4nes/Velox/compare/v0.4.2...v0.4.3
@@ -407,3 +429,5 @@ consolidated into a single entry.
 [#162]: https://github.com/K4nes/Velox/pull/162
 [#174]: https://github.com/K4nes/Velox/pull/174
 [#176]: https://github.com/K4nes/Velox/pull/176
+[#183]: https://github.com/K4nes/Velox/pull/183
+[#184]: https://github.com/K4nes/Velox/pull/184
