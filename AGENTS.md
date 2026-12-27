@@ -44,6 +44,7 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run test:e2e:mint` | Live lane over `tests/mint/live` only. Loads the same file. The minting cases run only with `E2E_ALLOW_MINT=1`, because they spend gas; `scatter.e2e.ts` reads and needs no value, and `scatter-erc20.e2e.ts` also needs `E2E_SCATTER_ERC20_SLUG` and `E2E_SCATTER_ERC20_RPC_URL`, takes an optional `E2E_SCATTER_ERC20_LIST` name, and fails once the wallet already covers the allowance so a green lane cannot mean no approval was exercised. The script runs the lane preflight first, so a missing value fails before the browser. |
 | `npm run verify` | The check scripts, `build`, `typecheck:test`, `lint`, `test:release` and `test:e2e` in one command. The default gate; see Verify. |
 | `npm run check:seaport` | Live read-only check of Seaport and ConduitController ABI selectors, `information()`, and `getConduit()` against every configured chain's RPC. Needs no API key or wallet. |
+| `npm run check:deps` | Classifies outdated npm dependencies into safe minor/patch, E2E harness (`0.x`), Tauri-coupled, and major holds. See `DEPS.md`. |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | The app's own commands, driven against a stub upstream in `src-tauri/tests/`. Compiles the crate, so it needs `dist/` from `npm run build`. |
 
 Three test runners exist: the `e2e` package drives a headless browser, `cargo test` drives
@@ -199,6 +200,12 @@ an RPC connection. Its native and wrapped swap options derive from that entry; a
 **Layout target.** Pages are designed for 1024px and wider. Below that only chrome
 collapses. Read `RULES.md` before changing page shell, panel headers, tables or rails; the
 deliberate exceptions listed there are requirements, not leftovers.
+
+## Dependencies
+
+`DEPS.md` holds the dependency upgrade policy and per-bucket verification gates. Run
+`npm run check:deps` before bumping packages, and keep upgrades out of feature or bugfix
+pull requests.
 
 ## Releases
 
