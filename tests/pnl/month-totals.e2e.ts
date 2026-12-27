@@ -1,6 +1,10 @@
 import { test } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { pnlRecordFixture } from '../support/fixtures/pnl'
+import {
+  PINNED_NOW,
+  pinBrowserDate,
+  pnlRecordFixture,
+} from '../support/fixtures/pnl'
 import { seedVelox } from '../support/seed'
 
 test('monthly reports a mixed-baseline change; lifetime withholds a one-month ranking', async ({
@@ -8,7 +12,8 @@ test('monthly reports a mixed-baseline change; lifetime withholds a one-month ra
   browser,
   screen,
 }) => {
-  const now = new Date()
+  await pinBrowserDate(browser)
+  const now = new Date(PINNED_NOW)
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const firstAt = new Date(now.getFullYear(), now.getMonth(), 1, 9).getTime()
   const secondAt = new Date(now.getFullYear(), now.getMonth(), 2, 9).getTime()
@@ -73,9 +78,10 @@ test('a month holding only a partial check does not claim a zero net', async ({
   browser,
   screen,
 }) => {
+  await pinBrowserDate(browser)
   await app.open('/pnl/monthly')
   await seedVelox(browser, {
-    pnlRecords: [pnlRecordFixture({ truncated: true })],
+    pnlRecords: [pnlRecordFixture({ truncated: true, createdAt: PINNED_NOW })],
   })
   await app.open('/pnl/monthly')
 
@@ -90,7 +96,8 @@ test('a cross-month wallet change hides the lifetime chart and ranking', async (
   browser,
   screen,
 }) => {
-  const now = new Date()
+  await pinBrowserDate(browser)
+  const now = new Date(PINNED_NOW)
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1, 9)
   const current = new Date(now.getFullYear(), now.getMonth(), 1, 9)
   const day = (date: Date) =>
@@ -155,7 +162,8 @@ test('widening a wallet set keeps the lifetime chart and both months ranked', as
   browser,
   screen,
 }) => {
-  const now = new Date()
+  await pinBrowserDate(browser)
+  const now = new Date(PINNED_NOW)
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1, 9)
   const current = new Date(now.getFullYear(), now.getMonth(), 1, 9)
   const day = (date: Date) =>
@@ -226,7 +234,8 @@ test('widening a wallet set within one month is not flagged as mixed baselines',
   browser,
   screen,
 }) => {
-  const now = new Date()
+  await pinBrowserDate(browser)
+  const now = new Date(PINNED_NOW)
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const first = new Date(now.getFullYear(), now.getMonth(), 1, 9)
   const second = new Date(now.getFullYear(), now.getMonth(), 5, 9)
