@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/collapsible'
 import { ToggleTheme } from '@/components/lightswind/toggle-theme'
 import { navGroups } from '@/config/nav'
+import { preloadRoute } from '@/config/routes'
 
 export function AppSidebar() {
   const { pathname } = useLocation()
@@ -63,6 +64,16 @@ export function AppSidebar() {
                           <SidebarMenuButton
                             isActive={pathname.startsWith(item.prefix)}
                             tooltip={item.title}
+                            onPointerEnter={() => {
+                              for (const child of item.children) {
+                                preloadRoute(child.to)
+                              }
+                            }}
+                            onFocus={() => {
+                              for (const child of item.children) {
+                                preloadRoute(child.to)
+                              }
+                            }}
                           >
                             <item.icon />
                             <span>{item.title}</span>
@@ -77,7 +88,11 @@ export function AppSidebar() {
                                   asChild
                                   isActive={pathname.startsWith(child.to)}
                                 >
-                                  <NavLink to={child.to}>
+                                  <NavLink
+                                    to={child.to}
+                                    onPointerEnter={() => preloadRoute(child.to)}
+                                    onFocus={() => preloadRoute(child.to)}
+                                  >
                                     <child.icon />
                                     <span>{child.title}</span>
                                   </NavLink>
@@ -95,7 +110,11 @@ export function AppSidebar() {
                         isActive={pathname.startsWith(item.to)}
                         tooltip={item.title}
                       >
-                        <NavLink to={item.to}>
+                        <NavLink
+                          to={item.to}
+                          onPointerEnter={() => preloadRoute(item.to)}
+                          onFocus={() => preloadRoute(item.to)}
+                        >
                           <item.icon />
                           <span>{item.title}</span>
                         </NavLink>

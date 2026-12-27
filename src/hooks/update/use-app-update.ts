@@ -65,21 +65,34 @@ export function useAppUpdate(): void {
   useEffect(() => {
     let live = true
 
-    checkOnce()
-      .then((result) => {
-        if (!live || result.kind !== 'available') {
-          return
-        }
+    const runCheck = () => {
+      checkOnce()
+        .then((result) => {
+          if (!live || result.kind !== 'available') {
+            return
+          }
 
-        const update = result.update
-        showOffer(update, null)
-      })
-      .catch(() => {
-        // A check that fails is not worth a toast; the next launch tries again.
-      })
+          const update = result.update
+          showOffer(update, null)
+        })
+        .catch(() => {
+          // A check that fails is not worth a toast; the next launch tries again.
+        })
+    }
 
+    // Defer the updater check past first paint so startup CPU and IPC stay free.
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(runCheck, { timeout: 1500 })
+      return () => {
+        live = false
+        window.cancelIdleCallback(idleId)
+      }
+    }
+
+    const timerId = window.setTimeout(runCheck, 1500)
     return () => {
       live = false
+      window.clearTimeout(timerId)
     }
   }, [])
 }

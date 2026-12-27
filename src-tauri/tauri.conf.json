@@ -19,6 +19,7 @@
         "minWidth": 1024,
         "resizable": true,
         "center": true,
+        "visible": false,
         "useHttpsScheme": false
       }
     ],
