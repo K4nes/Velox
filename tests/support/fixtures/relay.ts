@@ -1,3 +1,16 @@
+import type { Browser } from '@e2e-dev/web'
+
+/**
+ * Aborts every `api.relay.link` request no later route claims. The newest route
+ * wins, so register it before the specific Relay mocks; a path a test did not
+ * anticipate then fails instead of reaching the network.
+ */
+export async function guardRelayHost(browser: Browser): Promise<void> {
+  await browser.route('**/api.relay.link/**', async (route) => {
+    await route.abort()
+  })
+}
+
 /**
  * One `POST /quote/v2` body. The app requires exactly one executable step, with
  * a `deposit` or `swap` id. An `approve` option adds the approval step ahead of
@@ -107,4 +120,21 @@ export function relayQuoteFixture(options: RelayQuoteOptions = {}) {
         }),
     steps,
   }
+}
+
+/**
+ * A wrap/unwrap quote whose executable step id is `swap`, so the run notifies
+ * Relay through `POST /transactions/single` rather than `/transactions/index`.
+ */
+export function relaySingleQuoteFixture(
+  options: Omit<RelayQuoteOptions, 'stepId' | 'operation' | 'check'> & {
+    operation?: 'wrap' | 'unwrap'
+  } = {}
+) {
+  return relayQuoteFixture({
+    ...options,
+    operation: options.operation ?? 'wrap',
+    stepId: 'swap',
+    check: false,
+  })
 }
