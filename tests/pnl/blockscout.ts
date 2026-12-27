@@ -11,7 +11,7 @@ export type ExplorerTransfer = {
   standard: 'ERC-20' | 'ERC-721' | 'ERC-1155'
   tokenId?: string
   /** Base units for an ERC-20, the quantity for an ERC-1155. */
-  units?: number
+  units?: number | bigint
   decimals?: number
 }
 
@@ -27,6 +27,12 @@ export type ExplorerTransaction = {
 
 export type BlockscoutMock = {
   readonly urls: readonly string[]
+}
+
+const DEFAULT_EXPLORER_API = 'https://robinhoodchain.blockscout.com/api/v2'
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function transferJson(entry: ExplorerTransfer): Record<string, JsonValue> {
@@ -51,14 +57,27 @@ function transferJson(entry: ExplorerTransfer): Record<string, JsonValue> {
     total,
     token: {
       address_hash: entry.token,
-      decimals: String(entry.decimals ?? 0),
+      decimals: String(entry.decimals ?? 18),
     },
     token_type: entry.standard,
   }
 }
 
-function page(items: Record<string, JsonValue>[]): JsonValue {
-  return { items, next_page_params: null }
+function page(
+  items: Record<string, JsonValue>[],
+  url: URL,
+  pageSize: number | undefined,
+): JsonValue {
+  if (pageSize === undefined) return { items, next_page_params: null }
+
+  const raw = url.searchParams.get('page')
+  const parsed = raw === null ? 1 : Number(raw)
+  const current = Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
+  const start = (current - 1) * pageSize
+  const next =
+    start + pageSize < items.length ? { page: current + 1 } : null
+
+  return { items: items.slice(start, start + pageSize), next_page_params: next }
 }
 
 /**
@@ -66,18 +85,24 @@ function page(items: Record<string, JsonValue>[]): JsonValue {
  * filtered by standard, then each transaction's root, internals and token legs.
  * A path no test supplied is a 404, so a fixture gap fails the read instead of
  * reaching the network. The address list is served newest first, as the
- * explorer does.
+ * explorer does. `pageSize` slices every list with `next_page_params` pages,
+ * and leaving it out keeps each route a single page.
  */
 export async function mockBlockscout(
   browser: Browser,
   options: {
     transfers: Record<string, ExplorerTransfer[]>
     transactions: Record<string, ExplorerTransaction>
+    explorerApi?: string
+    pageSize?: number
   },
 ): Promise<BlockscoutMock> {
   const urls: string[] = []
+  const base = (options.explorerApi ?? DEFAULT_EXPLORER_API).replace(/\/+$/, '')
+  const pattern = new RegExp(`^${escapeRegExp(base)}/`)
+  const pageSize = options.pageSize
 
-  await browser.route(/^https:\/\/robinhoodchain\.blockscout\.com\/api\/v2\//, async (route) => {
+  await browser.route(pattern, async (route) => {
     const url = new URL(route.request.url)
     urls.push(url.toString())
     const segments = url.pathname.split('/').filter(Boolean)
@@ -93,7 +118,10 @@ export async function mockBlockscout(
           (types.length === 0 || types.includes(entry.standard)) &&
           (token === undefined || entry.token.toLowerCase() === token),
       )
-      await route.fulfill({ status: 200, json: page(items.map(transferJson)) })
+      await route.fulfill({
+        status: 200,
+        json: page(items.map(transferJson), url, pageSize),
+      })
       return
     }
 
@@ -110,13 +138,19 @@ export async function mockBlockscout(
           to: { hash: entry.to },
           value: entry.value.toString(),
         }))
-        await route.fulfill({ status: 200, json: page(items) })
+        await route.fulfill({
+          status: 200,
+          json: page(items, url, pageSize),
+        })
         return
       }
 
       if (leaf === 'token-transfers') {
         const items = (transaction.transfers ?? []).map(transferJson)
-        await route.fulfill({ status: 200, json: page(items) })
+        await route.fulfill({
+          status: 200,
+          json: page(items, url, pageSize),
+        })
         return
       }
 
