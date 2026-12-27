@@ -2,6 +2,10 @@ import { encodeFunctionData } from 'viem'
 import { toMessage } from '@/lib/core/message'
 import { clientFor, sendTransaction, waitForReceipt } from '@/lib/chain/tx'
 import { seaportVersion } from '@/lib/opensea/seaport'
+import {
+  CONDUIT_CONTROLLER_ABI,
+  SEAPORT_INFORMATION_ABI,
+} from '@/lib/opensea/seaport-abi'
 import type { StoredWallet } from '@/lib/wallet/wallets'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
@@ -28,29 +32,6 @@ export const TOKEN_APPROVAL_ABI = [
       { name: 'approved', type: 'bool' },
     ],
     outputs: [],
-  },
-] as const
-
-const SEAPORT_CONDUIT_ABI = [
-  {
-    type: 'function',
-    name: 'conduitController',
-    stateMutability: 'view',
-    inputs: [],
-    outputs: [{ name: 'controller', type: 'address' }],
-  },
-] as const
-
-const CONDUIT_CONTROLLER_ABI = [
-  {
-    type: 'function',
-    name: 'getConduit',
-    stateMutability: 'view',
-    inputs: [{ name: 'conduitKey', type: 'bytes32' }],
-    outputs: [
-      { name: 'conduit', type: 'address' },
-      { name: 'exists', type: 'bool' },
-    ],
   },
 ] as const
 
@@ -87,13 +68,16 @@ export async function resolveApprovalOperator(input: {
 
   const pending = (async () => {
     const client = await clientFor(input.chainSlug)
-    const controller = (await client.readContract({
+    const [, , controller] = (await client.readContract({
       address: input.protocolAddress,
-      abi: SEAPORT_CONDUIT_ABI,
-      functionName: 'conduitController',
-    })) as `0x${string}`
+      abi: SEAPORT_INFORMATION_ABI,
+      functionName: 'information',
+    })) as readonly [string, `0x${string}`, `0x${string}`]
 
-    if (!ADDRESS_PATTERN.test(controller)) {
+    if (
+      !ADDRESS_PATTERN.test(controller) ||
+      controller.toLowerCase() === ZERO_ADDRESS
+    ) {
       throw new Error('Seaport did not return a conduit controller')
     }
 
