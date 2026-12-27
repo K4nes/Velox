@@ -330,3 +330,139 @@ export function offerFulfillmentFixture(options: {
     },
   }
 }
+
+/**
+ * The `POST /offers/fulfillment_data` body for `matchAdvancedOrders`, matching
+ * the collection offer against a synthetic seller counter-order.
+ */
+export function offerMatchFulfillmentFixture(options: {
+  offer: CollectionOfferFixture
+  chainId: number
+  fulfiller: string
+  tokenId: string
+  units: number
+  counterRecipient?: string
+  counterConduitKey?: string
+}) {
+  const parameters = options.offer.protocol_data.parameters
+  const nftIndex = parameters.consideration.findIndex(
+    (item) => item.itemType === 4 || item.itemType === 5
+  )
+  const nft = parameters.consideration[nftIndex]
+  if (nftIndex < 0 || nft === undefined) {
+    throw new Error('offerMatchFulfillmentFixture needs a criteria NFT item')
+  }
+
+  const numerator = BigInt(options.units)
+  const denominator = BigInt(nft.startAmount)
+  if (numerator < 1n || numerator > denominator) {
+    throw new Error(
+      'offerMatchFulfillmentFixture fills outside the offer quantity'
+    )
+  }
+
+  const payment = parameters.offer[0]
+  if (payment === undefined) {
+    throw new Error('offerMatchFulfillmentFixture needs a payment offer item')
+  }
+  const feeTotal = parameters.consideration.reduce(
+    (sum, item, index) => (index === nftIndex ? sum : sum + BigInt(item.startAmount)),
+    0n
+  )
+  const netForUnits =
+    ((BigInt(payment.startAmount) - feeTotal) * numerator) / denominator
+
+  const fulfillments = [
+    ...parameters.consideration.flatMap((_, index) =>
+      index === nftIndex
+        ? []
+        : [
+            {
+              offerComponents: [{ orderIndex: 0, itemIndex: 0 }],
+              considerationComponents: [{ orderIndex: 0, itemIndex: index }],
+            },
+          ]
+    ),
+    {
+      offerComponents: [{ orderIndex: 0, itemIndex: 0 }],
+      considerationComponents: [{ orderIndex: 1, itemIndex: 0 }],
+    },
+    {
+      offerComponents: [{ orderIndex: 1, itemIndex: 0 }],
+      considerationComponents: [{ orderIndex: 0, itemIndex: nftIndex }],
+    },
+  ]
+
+  return {
+    fulfillment_data: {
+      transaction: {
+        function:
+          'matchAdvancedOrders(((address,address,(uint8,address,uint256,uint256,uint256)[],(uint8,address,uint256,uint256,uint256,address)[],uint8,uint256,uint256,bytes32,uint256,bytes32,uint256),uint120,uint120,bytes,bytes)[],(uint256,uint8,uint256,uint256,bytes32[])[],((uint256,uint256)[],(uint256,uint256)[])[],address)',
+        chain: options.chainId,
+        to: options.offer.protocol_address,
+        value: '0',
+        input_data: {
+          orders: [
+            {
+              parameters: {
+                ...parameters,
+                totalOriginalConsiderationItems: parameters.consideration.length,
+              },
+              numerator: numerator.toString(),
+              denominator: denominator.toString(),
+              signature: `0x${'11'.repeat(65)}`,
+              extraData: '0x',
+            },
+            {
+              parameters: {
+                offerer: options.fulfiller,
+                zone: ZERO_ADDRESS,
+                offer: [
+                  {
+                    itemType: nft.itemType === 4 ? 2 : 3,
+                    token: nft.token,
+                    identifierOrCriteria: options.tokenId,
+                    startAmount: String(options.units),
+                    endAmount: String(options.units),
+                  },
+                ],
+                consideration: [
+                  {
+                    itemType: payment.itemType,
+                    token: payment.token,
+                    identifierOrCriteria: '0',
+                    startAmount: netForUnits.toString(),
+                    endAmount: netForUnits.toString(),
+                    recipient: options.counterRecipient ?? options.fulfiller,
+                  },
+                ],
+                orderType: 0,
+                startTime: parameters.startTime,
+                endTime: parameters.endTime,
+                zoneHash: ZERO_HASH,
+                salt: '2',
+                conduitKey: options.counterConduitKey ?? ZERO_HASH,
+                totalOriginalConsiderationItems: 1,
+              },
+              numerator: '1',
+              denominator: '1',
+              signature: '0x',
+              extraData: '0x',
+            },
+          ],
+          criteriaResolvers: [
+            {
+              orderIndex: 0,
+              side: 1,
+              index: nftIndex,
+              identifier: options.tokenId,
+              criteriaProof: [],
+            },
+          ],
+          fulfillments,
+          recipient: options.fulfiller,
+        },
+      },
+    },
+  }
+}

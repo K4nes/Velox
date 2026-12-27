@@ -11,7 +11,11 @@ import {
 } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
 import { holdingsFixture } from '../support/fixtures/holdings'
-import { collectionOfferFixture, offerFulfillmentFixture } from '../support/fixtures/offers'
+import {
+  collectionOfferFixture,
+  offerFulfillmentFixture,
+  offerMatchFulfillmentFixture,
+} from '../support/fixtures/offers'
 import type { CollectionOfferFixture } from '../support/fixtures/offers'
 import {
   guardOpenSeaHost,
@@ -294,5 +298,160 @@ test('an offer on an unknown protocol never reaches an approval', async ({
   // The fulfillment request is what the run answers from, so its arrival proves
   // the whitelist refused the approval rather than the response being malformed.
   expect(bodies).toHaveLength(1)
+  expect(rpc.count('eth_sendRawTransaction')).toBe(0)
+})
+
+test('matchAdvancedOrders fills a collection offer with a seller counter-order', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Instant Match')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  const offer = collectionOfferFixture({
+    contract: CONTRACT,
+    protocolAddress: SEAPORT,
+    pricePerUnitWei: UNIT_PRICE,
+    feePerUnitWei: UNIT_FEE,
+    remaining: 1,
+  })
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Instant Match',
+      contract: CONTRACT,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsFixture([{ contract: CONTRACT, identifier: TOKEN_ID }]),
+  })
+  await mockCollectionOffers(browser, {
+    slug: SLUG,
+    body: { offers: [offer], next: null } as unknown as JsonValue,
+  })
+  await browser.route(/\/api\/v2\/offers\/fulfillment_data$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: offerMatchFulfillmentFixture({
+        offer,
+        chainId: CHAIN_ID,
+        fulfiller: wallet.address,
+        tokenId: TOKEN_ID,
+        units: 1,
+      }) as unknown as JsonValue,
+    })
+  })
+  const rpc = await mockRpc(browser, {
+    url: /^http:\/\/127\.0\.0\.1:8545\/?$/,
+    ethCall: { [IS_APPROVED_FOR_ALL]: word(1) },
+    allowWrites: true,
+  })
+
+  await app.open('/instant-sell')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [robinhoodRpc(RPC_URL), openseaConnection('deterministic-key')],
+  })
+  await app.open('/instant-sell')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'instant-sell',
+    collection: SLUG,
+    folder: folder.name,
+  })
+  await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
+  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+
+  await expect(screen.getByText(/^1 of 1 sold · 0\.09 ETH$/)).toBeVisible()
+  expect(rpc.count('eth_sendRawTransaction')).toBe(1)
+})
+
+test('matchAdvancedOrders refuses a counter-order paying another recipient', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Instant Match Tampered')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  const offer = collectionOfferFixture({
+    contract: CONTRACT,
+    protocolAddress: SEAPORT,
+    pricePerUnitWei: UNIT_PRICE,
+    feePerUnitWei: UNIT_FEE,
+    remaining: 1,
+  })
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Instant Match Tampered',
+      contract: CONTRACT,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsFixture([{ contract: CONTRACT, identifier: TOKEN_ID }]),
+  })
+  await mockCollectionOffers(browser, {
+    slug: SLUG,
+    body: { offers: [offer], next: null } as unknown as JsonValue,
+  })
+  await browser.route(/\/api\/v2\/offers\/fulfillment_data$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      json: offerMatchFulfillmentFixture({
+        offer,
+        chainId: CHAIN_ID,
+        fulfiller: wallet.address,
+        tokenId: TOKEN_ID,
+        units: 1,
+        counterRecipient: '0x000000000000000000000000000000000000dead',
+      }) as unknown as JsonValue,
+    })
+  })
+  const rpc = await mockRpc(browser, {
+    url: /^http:\/\/127\.0\.0\.1:8545\/?$/,
+    ethCall: { [IS_APPROVED_FOR_ALL]: word(1) },
+    allowWrites: true,
+  })
+
+  await app.open('/instant-sell')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [robinhoodRpc(RPC_URL), openseaConnection('deterministic-key')],
+  })
+  await app.open('/instant-sell')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'instant-sell',
+    collection: SLUG,
+    folder: folder.name,
+  })
+  await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
+  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+
+  await expect(
+    browser.locator(
+      'span[title*="Counter-order consideration pays a different recipient or currency"]'
+    ),
+  ).toBeVisible()
   expect(rpc.count('eth_sendRawTransaction')).toBe(0)
 })
