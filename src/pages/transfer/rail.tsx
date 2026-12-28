@@ -1,6 +1,9 @@
 import { X } from 'lucide-react'
 import { useState } from 'react'
 
+import { HoldConfirmButton } from '@/components/motion/hold-confirm-button'
+import { PanelHeader } from '@/components/panel-header'
+import { SummaryRow } from '@/components/summary-row'
 import { TokenImage } from '@/components/token-image'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { WalletSelect } from '@/components/wallet-select'
 import type { WalletGroup } from '@/components/wallet-select'
+import { chainBySlug } from '@/config/chains'
 import type { TransferSelectionGroup } from '@/hooks/scan/use-transfer-scan'
 import { shortAddress } from '@/lib/core/format'
 import type { TransferRunSummary } from '@/lib/transfer/transfer-run'
@@ -28,6 +32,7 @@ export function TransferRail({
   destination,
   selections,
   selectionGroups,
+  chain,
   summary,
   error,
   blockedReason,
@@ -46,6 +51,7 @@ export function TransferRail({
   destination: DestinationResolution
   selections: readonly TransferSelection[]
   selectionGroups: readonly TransferSelectionGroup[]
+  chain: string | null
   summary: TransferRunSummary | null
   error: string | null
   blockedReason: string | null
@@ -77,15 +83,34 @@ export function TransferRail({
   const hideBlockedReason =
     showDestinationError && blockedReason === destinationMessage
 
+  const chainName = chain === null ? null : (chainBySlug(chain)?.name ?? null)
+  // The rail verifies the destination visually: a mistyped middle is the one
+  // thing the operator cannot see in a full-width address field.
+  const target =
+    destination.status === 'ready' ? destination.destination.address : null
+  const targetPrefix = target ? target.slice(0, 6) : null
+  const targetSuffix = target ? target.slice(-5) : null
+  const isStoredWallet =
+    target !== null &&
+    wallets.some(
+      (wallet) => wallet.address.toLowerCase() === target.toLowerCase()
+    )
+  const isExternal = target !== null && !isStoredWallet
+  const holdLabel = running
+    ? 'Transferring…'
+    : selections.length === 0
+      ? 'Hold to transfer'
+      : `Hold to transfer ${countLabel}`
+
   return (
     <div className="flex w-full shrink-0 flex-col xl:w-[340px]">
       <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
-        <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-          <h2 className="truncate text-[13px] font-semibold">Transfer</h2>
-          <Badge variant="secondary">{countLabel}</Badge>
-        </div>
+        <PanelHeader
+          title="Transfer"
+          badge={<Badge variant="secondary">{countLabel}</Badge>}
+        />
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
           <div className="flex flex-col gap-3">
             <h2
               id="destination-wallet-label"
@@ -118,6 +143,7 @@ export function TransferRail({
                 onBlur={() => setTouched(true)}
                 placeholder="0x… or name.eth"
                 disabled={running}
+                className="font-mono text-[11px] leading-none md:text-[11px]"
                 aria-invalid={showDestinationError || undefined}
                 aria-describedby={
                   showDestinationError
@@ -136,10 +162,35 @@ export function TransferRail({
             </div>
 
             {destination.status === 'ready' ? (
-              <p className="text-muted-foreground text-xs">
-                {`Sends to ${destinationLabel(destination.destination, wallets)}`}
-              </p>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="font-mono text-xs tabular-nums"
+                    title={target ?? undefined}
+                    aria-label={
+                      target ? `Destination address ${target}` : undefined
+                    }
+                  >
+                    <span className="font-semibold">{targetPrefix}</span>
+                    <span className="text-muted-foreground">{' … '}</span>
+                    <span className="font-semibold">{targetSuffix}</span>
+                  </span>
+                  {isExternal ? (
+                    <Badge variant="secondary">External address</Badge>
+                  ) : null}
+                </div>
+                <p className="text-muted-foreground text-xs">
+                  {`Sends to ${destinationLabel(destination.destination, wallets)}`}
+                </p>
+              </div>
             ) : null}
+          </div>
+
+          <div className="flex flex-col gap-1.5 text-xs">
+            <SummaryRow label="Network" value={chainName ?? '—'} />
+            <SummaryRow label="Est. network fee" value="—" />
+            <SummaryRow label="Selected items" value={countLabel} />
+            <SummaryRow label="Source wallets" value={sourcesLabel} />
           </div>
 
           {selectionGroups.length === 0 ? (
@@ -274,22 +325,16 @@ export function TransferRail({
             </p>
           ) : null}
 
-          <Button
-            className="mt-3 h-10 w-full"
-            onClick={onTransfer}
+          <HoldConfirmButton
+            className="mt-3"
+            durationMs={1200}
+            label={holdLabel}
+            icon={
+              running ? <Spinner data-icon="inline-start" /> : undefined
+            }
             disabled={running || blockedReason !== null}
-          >
-            {running ? (
-              <>
-                <Spinner data-icon="inline-start" />
-                Sending…
-              </>
-            ) : selections.length === 0 ? (
-              'Select NFTs to transfer'
-            ) : (
-              `Transfer ${countLabel}`
-            )}
-          </Button>
+            onConfirm={onTransfer}
+          />
 
           {!running &&
           blockedReason !== null &&

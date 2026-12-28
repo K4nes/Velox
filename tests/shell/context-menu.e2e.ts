@@ -106,7 +106,7 @@ test('the menu opens over a popover that renders outside the app subtree', async
 }) => {
   await app.open('/')
   await screen.getByRole('button', { name: /Select wallets/ }).click()
-  const search = screen.getByPlaceholder('Search wallet name or address...')
+  const search = screen.getByPlaceholder('Search wallet name or address…')
   await expect(search).toBeVisible()
 
   await search.secondaryTap()

@@ -16,11 +16,14 @@ import {
 } from '@/components/ui/collapsible'
 import { WalletSelect } from '@/components/wallet-select'
 import type { WalletGroup } from '@/components/wallet-select'
+import { PanelHeader } from '@/components/panel-header'
+import { SegmentedControl } from '@/components/segmented-control'
 import { amountLabel } from '@/lib/mint/amount'
 import { allowanceAmountLabel } from '@/lib/mint/allowance'
 import {
   countdownLabel,
   mintModes,
+  stageStatusFor,
 } from '@/lib/mint/mint-task'
 import type { Task, TaskPatch, TaskView } from '@/lib/mint/mint-task'
 import { cn } from '@/lib/utils'
@@ -34,6 +37,7 @@ type MintPanelProps = {
   locked: boolean
   isMinting: boolean
   showTokenId: boolean
+  canRetryFailed: boolean
   onWallets: (ids: string[]) => void
   onTokenId: (tokenId: string) => void
   onStage: (uuid: string) => void
@@ -42,6 +46,7 @@ type MintPanelProps = {
   onStop: () => void
   onArm: () => void
   onDisarm: () => void
+  onRetryFailed: () => void
 }
 
 function SummaryLine({
@@ -82,6 +87,7 @@ export function MintPanel({
   locked,
   isMinting,
   showTokenId,
+  canRetryFailed,
   onWallets,
   onTokenId,
   onStage,
@@ -90,6 +96,7 @@ export function MintPanel({
   onStop,
   onArm,
   onDisarm,
+  onRetryFailed,
 }: MintPanelProps) {
   const {
     stageItems,
@@ -97,7 +104,6 @@ export function MintPanel({
     isLiveStage,
     blockNow,
     quantityLimit,
-    quantityHint,
     mintQuantity,
     quantityReady,
     mintWalletCount,
@@ -111,12 +117,32 @@ export function MintPanel({
     totalNfts,
   } = view
 
+  const failedCount = view.activeRuns.filter(
+    (run) =>
+      !run.checkFailed &&
+      stageStatusFor(run, active.stageUuid, view.stageNotOpen) === 'failed'
+  ).length
+
+  const unitSize = view.mintStage?.unitSize ?? 1
+  const capFact =
+    quantityLimit > 0
+      ? `Max ${quantityLimit} per wallet`
+      : active.drop?.source === 'scatter' &&
+          selectedStage !== null &&
+          selectedStage.maxPerWallet === ''
+        ? 'No stated cap'
+        : null
+  const unitFact = unitSize > 1 ? `${unitSize} NFTs per unit` : null
+  const quantityHint =
+    [capFact, unitFact].filter((fact): fact is string => fact !== null).join(', ') ||
+    null
+
   return (
     <Card className="min-h-0 gap-0 py-0 @container">
-      <h2 className="flex h-12 shrink-0 items-center border-b px-4 text-[13px] font-semibold">Mint Configuration</h2>
+      <PanelHeader title="Mint Configuration" />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
-        <div className="flex flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4">
+        <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium">Wallets</span>
           <WalletSelect
             groups={groups}
@@ -132,9 +158,9 @@ export function MintPanel({
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <label htmlFor="mint-stage" className="text-xs font-medium">
-            Mint Stage
+            Stage
           </label>
           <Select
             value={selectedStage?.uuid ?? ''}
@@ -163,7 +189,7 @@ export function MintPanel({
         </div>
 
         {showTokenId ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <label htmlFor="token-id" className="text-xs font-medium">
               Token ID
             </label>
@@ -184,7 +210,7 @@ export function MintPanel({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <label htmlFor="quantity" className="text-xs font-medium">
             Quantity
           </label>
@@ -209,44 +235,34 @@ export function MintPanel({
           className="flex flex-col gap-2"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium">Mint Mode</span>
+            <span id="mint-mode-label" className="text-xs font-medium">
+              Mint mode
+            </span>
             <CollapsibleTrigger asChild>
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={locked}
-                className="text-primary gap-1.5 px-1.5"
+                className="text-muted-foreground hover:text-foreground gap-1.5 px-1.5"
               >
                 <SlidersHorizontal className="size-4" />
                 {active.advancedGas ? 'Hide Advanced' : 'Advanced Gas'}
               </Button>
             </CollapsibleTrigger>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {mintModes.map((mode) => {
-              const selectedMode = active.mintMode === mode.id
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  aria-pressed={selectedMode}
-                  disabled={locked || mode.id === 'fcfs'}
-                  title={mode.id === 'fcfs' ? 'Not available yet' : undefined}
-                  onClick={() => onPatch({ mintMode: mode.id })}
-                  className={cn(
-                    'h-9 rounded-lg border text-sm font-medium transition-colors',
-                    'focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none',
-                    'disabled:pointer-events-none disabled:opacity-50',
-                    selectedMode
-                      ? 'border-primary/60 bg-primary/10 text-primary'
-                      : 'border-border text-foreground hover:bg-muted/50'
-                  )}
-                >
-                  {mode.name}
-                </button>
-              )
-            })}
-          </div>
+          <SegmentedControl
+            options={mintModes.map((mode) => ({
+              value: mode.id,
+              label: mode.name,
+              disabled: mode.id === 'fcfs',
+              title: mode.id === 'fcfs' ? 'Not available yet' : undefined,
+            }))}
+            value={active.mintMode}
+            onValueChange={(mintMode) => onPatch({ mintMode })}
+            ariaLabelledBy="mint-mode-label"
+            disabled={locked}
+            fullWidth
+          />
           <CollapsibleContent className="flex flex-col gap-3 [mask-image:none]! [-webkit-mask-image:none]!">
             <div className="grid grid-cols-2 gap-2 @[20rem]:grid-cols-3">
               <div className="flex flex-col gap-2">
@@ -300,7 +316,7 @@ export function MintPanel({
       </div>
 
       <div className="flex shrink-0 flex-col gap-3 border-t p-4">
-        <div className="bg-muted rounded-lg border px-3 py-2 text-sm">
+        <div className="flex flex-col text-xs">
           <SummaryLine
             label="Quantity per Wallet"
             value={quantityReady ? mintQuantity : '—'}
@@ -365,6 +381,15 @@ export function MintPanel({
           >
             Stop
           </Button>
+        ) : failedCount > 0 && startRefusal === null ? (
+          <Button
+            className="h-10 w-full"
+            onClick={onRetryFailed}
+            disabled={!canRetryFailed}
+            title={canRetryFailed ? undefined : (startRefusal ?? undefined)}
+          >
+            Retry failed ({failedCount})
+          </Button>
         ) : (
           <Button
             className="h-10 w-full"
@@ -372,7 +397,7 @@ export function MintPanel({
             disabled={!canStartMint}
             title={startRefusal ?? undefined}
           >
-            Start Mint
+            Start mint
           </Button>
         )}
       </div>

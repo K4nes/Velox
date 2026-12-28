@@ -1,5 +1,6 @@
 import { cn } from 'cn'
 import { Card } from '@/components/ui/card'
+import { PanelHeader } from '@/components/panel-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Connection } from '@/lib/chain/connections'
 import { connectionIsReady, connectionSummary } from '@/lib/chain/connections'
@@ -22,20 +23,18 @@ export function ConnectionsList({
 }: ConnectionsListProps) {
   const groups = [
     {
-      label: 'Data APIs',
+      label: 'DATA APIS',
       rows: connections.filter((entry) => entry.kind === 'data-api'),
     },
     {
-      label: 'RPC providers',
+      label: 'RPC PROVIDERS',
       rows: connections.filter((entry) => entry.kind === 'rpc'),
     },
   ]
 
   return (
     <Card className="flex h-[360px] min-h-0 w-full shrink-0 flex-col gap-0 overflow-hidden py-0 xl:h-auto xl:w-[336px]">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-        <h2 className="truncate text-[13px] font-semibold">Connections</h2>
-      </div>
+      <PanelHeader title="Connections" />
 
       <div className="min-h-0 flex-1 overflow-auto">
         {loading ? (
@@ -51,7 +50,7 @@ export function ConnectionsList({
                 <p
                   className="px-3 py-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
                   title={
-                    group.label === 'RPC providers'
+                    group.label === 'RPC PROVIDERS'
                       ? 'Tried in this order for each chain'
                       : undefined
                   }
@@ -115,12 +114,10 @@ function ConnectionRow({
       </span>
       <span
         className={cn(
-          'size-1.5 shrink-0 rounded-full',
-          configured ? 'bg-emerald-500' : 'bg-muted-foreground/50'
+          'shrink-0 text-[11px]',
+          configured ? 'text-foreground' : 'text-muted-foreground'
         )}
-        aria-hidden
-      />
-      <span className="sr-only">
+      >
         {configured ? 'Configured' : 'Not configured'}
       </span>
     </button>

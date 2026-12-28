@@ -1,16 +1,14 @@
-import { useMemo } from 'react'
-import { Image as ImageIcon, Scan, X } from 'lucide-react'
-import {
-  COLLECTION_FIELD_LABEL,
-  COLLECTION_FIELD_PLACEHOLDER,
-} from '@/components/collection-field'
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Image as ImageIcon, Scan } from 'lucide-react'
+import { CollectionScanBar } from '@/components/collection-scan-bar'
 import { HeldInventoryHeader, scanAnnouncement } from '@/components/held-inventory-header'
+import { IntentActions } from '@/components/motion/intent-surface'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
-import { Spinner } from '@/components/ui/spinner'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -27,7 +25,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { TokenImage } from '@/components/token-image'
-import { WalletSelect } from '@/components/wallet-select'
 import { usePortfolioScan } from '@/hooks/scan/use-portfolio-scan'
 import { useWalletGroups } from '@/hooks/data/use-wallets'
 import { usePageStore } from '@/hooks/use-page-store'
@@ -48,6 +45,7 @@ import type {
   ScanningHolding,
 } from '@/lib/inventory/portfolio'
 import { onExternalLinkClick } from '@/lib/external-open'
+import { createHandoffState } from '@/lib/navigation/handoff'
 import { cn } from '@/lib/utils'
 
 const TIER_FILTERS: readonly { key: RarityTierFilter; label: string }[] = [
@@ -66,9 +64,9 @@ const TIER_LABELS: Record<RarityTier, string> = {
 }
 
 const TIER_TEXT: Record<RarityTier, string> = {
-  legendary: 'text-orange-700 dark:text-orange-400',
-  epic: 'text-purple-700 dark:text-purple-400',
-  rare: 'text-blue-700 dark:text-blue-400',
+  legendary: 'text-rarity-legendary',
+  epic: 'text-rarity-epic',
+  rare: 'text-rarity-rare',
   common: 'text-muted-foreground',
 }
 
@@ -151,10 +149,39 @@ function RarityRank({
   }
 }
 
+function IdentityBarSkeleton() {
+  return (
+    <Card
+      aria-busy="true"
+      className="flex min-h-16 flex-row flex-wrap items-center justify-between gap-4 px-4 py-3"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <Skeleton className="size-9 shrink-0 rounded-lg" />
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3 w-56" />
+        </div>
+      </div>
+      <div className="flex items-center gap-7">
+        {['owned', 'best', 'floor', 'wallets'].map((key) => (
+          <div key={key} className="flex flex-col gap-1.5">
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-4 w-16" />
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
 export function PortfolioPage() {
+  const navigate = useNavigate()
   const scan = usePortfolioScan(portfolioStore)
   const { groups, error: walletsError } = useWalletGroups()
   const { query, tier, sort } = usePageStore(portfolioStore)
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
 
   const snapshot = scan.state.status === 'scanning' ? scan.state.snapshot : null
   const result = scan.state.status === 'ready' ? scan.state.result : null
@@ -189,6 +216,65 @@ export function PortfolioPage() {
     [holdings, wallets, maxRank]
   )
 
+  const heldIds = useMemo(
+    () => new Set(holdings.map((row) => row.id)),
+    [holdings]
+  )
+  const selectedKeys = useMemo(
+    () => [...selectedIds].filter((id) => heldIds.has(id)),
+    [selectedIds, heldIds]
+  )
+  const visibleSelected = visible.filter((row) =>
+    selectedIds.has(row.id)
+  ).length
+  const headerChecked: boolean | 'indeterminate' =
+    visible.length > 0 && visibleSelected === visible.length
+      ? true
+      : visibleSelected > 0
+        ? 'indeterminate'
+        : false
+
+  function toggleToken(id: string) {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleVisible() {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      const allSelected =
+        visible.length > 0 && visible.every((row) => current.has(row.id))
+      for (const row of visible) {
+        if (allSelected) next.delete(row.id)
+        else next.add(row.id)
+      }
+      return next
+    })
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set())
+  }
+
+  function clearFilters() {
+    portfolioStore.set({ query: '', tier: 'all' })
+  }
+
+  function goToPortfolioAction(path: string, tokenKeys: readonly string[]) {
+    navigate(path, {
+      state: createHandoffState({
+        kind: 'portfolio-action',
+        collectionInput: scan.url.trim() || collection?.slug || '',
+        walletIds: scan.selectedWallets,
+        selectedTokenKeys: [...tokenKeys],
+      }),
+    })
+  }
+
   const emptyTableMessage =
     scan.tableState.status === 'ready'
       ? scan.running
@@ -200,6 +286,11 @@ export function PortfolioPage() {
             scan.tableState.status === 'error')
         ? 'Scanning…'
         : scan.tableState.message
+  const trimmedQuery = query.trim()
+  const isFilteredEmpty = holdings.length > 0 && visible.length === 0
+  const filteredEmptyMessage = trimmedQuery
+    ? `No tokens match "${trimmedQuery}"`
+    : 'No tokens match the current filter'
   const contractLabel = collection
     ? shortenAddress(collection.contractAddress)
     : '—'
@@ -248,14 +339,15 @@ export function PortfolioPage() {
       ? `≈ $${floorUsd.toLocaleString('en-US')}`
       : ''
 
-  const tiles = [
+  const metrics = [
     {
-      label: 'Total owned',
+      label: 'Owned',
       value: formatAmount(summary.units),
       secondary: `${summary.rows.toLocaleString('en-US')} ${summary.rows === 1 ? 'token' : 'tokens'}`,
+      title: `Ranked ${summary.ranked}/${summary.rows}${rankParts.length > 0 ? ` · ${rankParts.join(', ')}` : ''}`,
     },
     {
-      label: 'Best rarity',
+      label: 'Best',
       value: summary.bestRank !== null ? `#${summary.bestRank}` : '—',
       secondary:
         summary.bestTier !== null
@@ -263,213 +355,171 @@ export function PortfolioPage() {
           : summary.bestRank !== null
             ? 'Tier unavailable'
             : 'No ranked tokens',
+      title: '',
     },
     {
-      label: 'Floor value',
+      label: 'Floor',
       value: floorValue,
       secondary: floorSecondary,
+      title: floorLabel,
     },
     {
-      label: 'Ranked',
-      value: `${summary.ranked}/${summary.rows}`,
-      secondary: rankParts.length > 0 ? rankParts.join(', ') : '',
-    },
-    {
-      label: 'Collection supply',
-      value: supplyLabel,
-      secondary: '',
-    },
-    {
-      label: 'Wallets holding',
+      label: 'Wallets',
       value: summary.walletsHolding.toLocaleString('en-US'),
       secondary: walletParts.join(', '),
+      title: '',
     },
   ]
-  const shownTiles =
+  const shownMetrics =
     scan.tableState.status === 'error'
-      ? tiles.map((tile) =>
-          tile.label === 'Collection supply'
-            ? tile
-            : { ...tile, value: '—', secondary: '' }
-        )
-      : tiles
+      ? metrics.map((metric) => ({ ...metric, value: '—', secondary: '' }))
+      : metrics
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-6 lg:h-[calc(100svh-3rem)] lg:flex-none lg:min-h-0 lg:overflow-hidden">
       <div className="flex min-h-0 flex-col gap-4 overflow-auto">
-        <Card className="gap-3 p-4 lg:flex-row lg:items-end">
-          <div className="flex flex-1 flex-col gap-1.5">
-            <label htmlFor="collection-url" className="text-xs font-medium">
-              {COLLECTION_FIELD_LABEL}
-            </label>
-            <div className="relative">
-              <Input
-                id="collection-url"
-                value={scan.url}
-                onChange={(event) => scan.changeUrl(event.target.value)}
-                placeholder={COLLECTION_FIELD_PLACEHOLDER}
-                className="pr-8"
-                disabled={scan.running}
-              />
-              {scan.url ? (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Clear collection URL"
-                  className="absolute top-1/2 right-1 -translate-y-1/2"
-                  onClick={() => scan.changeUrl('')}
-                  disabled={scan.running}
-                >
-                  <X />
-                </Button>
-              ) : null}
-            </div>
-          </div>
+        <CollectionScanBar
+          inputId="collection-url"
+          url={scan.url}
+          onUrlChange={scan.changeUrl}
+          urlDisabled={scan.running}
+          groups={groups}
+          selectedWallets={scan.selectedWallets}
+          onWalletsChange={scan.changeWallets}
+          walletsDisabled={scan.running}
+          walletLabelId="wallets-label"
+          walletError={walletsError}
+          actionIcon={<Scan />}
+          actionDisabled={
+            scan.running ||
+            !scan.url.trim() ||
+            scan.selectedWallets.length === 0
+          }
+          onAction={() => void scan.scan()}
+        />
 
-          <div
-            className="flex flex-col gap-1.5 lg:w-[280px]"
-            role="group"
-            aria-labelledby="wallets-label"
-          >
-            <span id="wallets-label" className="text-xs font-medium">
-              Wallet
-            </span>
-            <WalletSelect
-              groups={groups}
-              selected={scan.selectedWallets}
-              onSelectedChange={scan.changeWallets}
-              disabled={scan.running}
-              aria-labelledby="wallets-label"
-              className="w-full"
-            />
-            {walletsError ? (
-              <p role="alert" className="text-destructive text-xs">
-                Wallet list unavailable. {walletsError}
-              </p>
-            ) : null}
-          </div>
-
-          <Button
-            className="shrink-0"
-            onClick={() => void scan.scan()}
-            disabled={
-              scan.running ||
-              !scan.url.trim() ||
-              scan.selectedWallets.length === 0
-            }
-          >
-            {scan.running ? <Spinner data-icon="inline-start" /> : <Scan />}
-            Scan portfolio
-          </Button>
-        </Card>
-
-        {collection === null ? null : (
-          <>
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center gap-3">
-                <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
-                  {collection.imageUrl ? (
-                    <img
-                      src={collection.imageUrl}
-                      alt=""
-                      className="size-9 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <ImageIcon
-                      aria-hidden
-                      className="text-muted-foreground size-4"
-                    />
-                  )}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold">
-                      {collection.name || collection.slug}
-                    </h2>
-                    <Badge
-                      variant="outline"
-                      className="px-1.5 text-xs tracking-[0.6px] uppercase"
-                    >
-                      {collection.chain}
-                    </Badge>
-                  </div>
-                  <p className="text-muted-foreground text-xs">
-                    Contract {contractLabel}, Floor {floorLabel}
-                  </p>
-                </div>
+        {scan.running ? (
+          <IdentityBarSkeleton />
+        ) : collection === null ? null : (
+          <Card className="flex min-h-16 flex-row flex-wrap items-center justify-between gap-4 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
+                {collection.imageUrl ? (
+                  <img
+                    src={collection.imageUrl}
+                    alt=""
+                    className="size-9 rounded-lg object-cover"
+                  />
+                ) : (
+                  <ImageIcon
+                    aria-hidden
+                    className="text-muted-foreground size-4"
+                  />
+                )}
               </div>
-              <Separator />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-heading truncate text-sm font-semibold">
+                    {collection.name || collection.slug}
+                  </h2>
+                  <Badge
+                    variant="outline"
+                    className="px-1.5 text-xs tracking-[0.6px] uppercase"
+                  >
+                    {collection.chain}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="font-mono" title={collection.contractAddress}>
+                    {contractLabel}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span title={`Collection supply ${supplyLabel}`}>
+                    Supply {supplyLabel}
+                  </span>
+                </p>
+              </div>
             </div>
 
-            <dl className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-              {shownTiles.map((tile) => (
-                <Card key={tile.label} className="gap-1 px-4">
+            <dl className="flex flex-wrap items-center gap-7">
+              {shownMetrics.map((metric) => (
+                <div
+                  key={metric.label}
+                  className="flex flex-col gap-0.5"
+                  title={metric.title || undefined}
+                >
                   <dt className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
-                    {tile.label}
+                    {metric.label}
                   </dt>
-                  <dd className="flex flex-col gap-0.5">
-                    <span className="text-card-foreground text-lg font-semibold tabular-nums">
-                      {tile.value}
-                    </span>
-                    {tile.secondary ? (
-                      <span className="text-muted-foreground text-[11px]">
-                        {tile.secondary}
+                  <dd className="text-card-foreground text-sm font-semibold tabular-nums whitespace-nowrap">
+                    {metric.value}
+                    {metric.secondary ? (
+                      <span className="text-muted-foreground ml-1.5 text-xs font-normal">
+                        {metric.secondary}
                       </span>
                     ) : null}
                   </dd>
-                </Card>
+                </div>
               ))}
             </dl>
-          </>
+          </Card>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="Filter by rarity tier"
-          >
-            {TIER_FILTERS.map((option) => {
-              const active = option.key === tier
+        {collection === null ? null : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {collection.rarity !== null ? (
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="Filter by rarity tier"
+              >
+                {TIER_FILTERS.map((option) => {
+                  const active = option.key === tier
 
-              return (
-                <Button
-                  key={option.key}
-                  variant="ghost"
-                  aria-pressed={active}
-                  onClick={() => portfolioStore.set({ tier: option.key })}
-                  className={cn(
-                    'px-2.5 font-medium',
-                    active ? 'bg-muted text-foreground' : 'text-muted-foreground'
-                  )}
+                  return (
+                    <Button
+                      key={option.key}
+                      variant="ghost"
+                      aria-pressed={active}
+                      onClick={() => portfolioStore.set({ tier: option.key })}
+                      className={cn(
+                        'px-2.5 font-medium',
+                        active
+                          ? 'bg-muted text-foreground'
+                          : 'text-muted-foreground'
+                      )}
+                    >
+                      {option.label} ({tiers[option.key]})
+                    </Button>
+                  )
+                })}
+              </div>
+            ) : null}
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <Select
+                value={sort}
+                onValueChange={(value) =>
+                  portfolioStore.set({ sort: value as HoldingSort })
+                }
+              >
+                <SelectTrigger
+                  aria-label="Sort held tokens"
+                  className="w-60 px-3"
                 >
-                  {option.label} ({tiers[option.key]})
-                </Button>
-              )
-            })}
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" sideOffset={4}>
+                  {SORTS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={sort}
-              onValueChange={(value) =>
-                portfolioStore.set({ sort: value as HoldingSort })
-              }
-            >
-              <SelectTrigger aria-label="Sort held tokens" className="w-60 px-3">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" sideOffset={4}>
-                {SORTS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
+        )}
       </div>
       <Card className="flex min-h-56 flex-1 flex-col gap-0 overflow-hidden py-0">
         <HeldInventoryHeader
@@ -481,27 +531,85 @@ export function PortfolioPage() {
             scanning: scan.running,
             settled: scan.tableState,
           })}
+          actions={
+            selectedKeys.length > 0 ? (
+              <div
+                className="flex items-center gap-2"
+                role="group"
+                aria-label="Selected token actions"
+              >
+                <span className="text-muted-foreground text-xs font-medium tabular-nums">
+                  {selectedKeys.length} selected
+                </span>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    goToPortfolioAction('/bulk-sell', selectedKeys)
+                  }
+                >
+                  Bulk sell
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    goToPortfolioAction('/instant-sell', selectedKeys)
+                  }
+                >
+                  Instant sell
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => goToPortfolioAction('/transfer', selectedKeys)}
+                >
+                  Transfer
+                </Button>
+                <Button size="sm" variant="ghost" onClick={clearSelection}>
+                  Clear
+                </Button>
+              </div>
+            ) : null
+          }
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">
           <Table aria-label="Held NFT inventory">
             <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted">
               <TableRow>
-                <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-                  Token
+                <TableHead className="w-10">
+                  <Checkbox
+                    aria-label="Select every token in this view"
+                    checked={headerChecked}
+                    disabled={scan.running || visible.length === 0}
+                    onCheckedChange={toggleVisible}
+                  />
                 </TableHead>
-                <TableHead className="text-muted-foreground w-[200px] px-3 text-xs font-medium">
-                  Owner wallet
-                </TableHead>
-                <TableHead className="text-muted-foreground w-[180px] px-3 text-xs font-medium">
-                  Rarity rank
+                <TableHead>Token</TableHead>
+                <TableHead className="w-[200px]">Owner wallet</TableHead>
+                <TableHead className="w-[180px]">Rarity rank</TableHead>
+                <TableHead className="w-[132px]">
+                  <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visible.length === 0 ? (
+              {isFilteredEmpty ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={5} className="h-24 text-center">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <p className="text-muted-foreground text-sm">
+                        {filteredEmptyMessage}
+                      </p>
+                      <Button size="sm" onClick={clearFilters}>
+                        Clear filter
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : visible.length === 0 ? (
                 <TableRow className="hover:bg-transparent">
                   <TableCell
-                    colSpan={3}
+                    colSpan={5}
                     className={cn(
                       'h-24 text-center',
                       scan.tableState.status === 'error' && !scan.running
@@ -513,57 +621,93 @@ export function PortfolioPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                visible.map((holding) => (
-                  <TableRow
-                    key={holding.id}
-                    className="h-[60px] hover:bg-transparent"
-                  >
-                    <TableCell className="px-3">
-                      <div className="flex items-center gap-2.5">
-                        <TokenImage src={holding.imageUrl} alt="" />
-                        {holding.openseaUrl ? (
-                          <a
-                            href={holding.openseaUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-sm font-medium hover:underline"
-                            onClick={onExternalLinkClick(holding.openseaUrl)}
-                          >
-                            {holding.name || `#${holding.tokenId}`}
-                          </a>
-                        ) : (
-                          <span className="text-sm font-medium">
-                            {holding.name || `#${holding.tokenId}`}
+                visible.map((holding) => {
+                  const selected = selectedIds.has(holding.id)
+
+                  return (
+                    <TableRow
+                      key={holding.id}
+                      data-state={selected ? 'selected' : undefined}
+                      className="velox-intent-surface h-[60px]"
+                    >
+                      <TableCell className="px-3">
+                        <Checkbox
+                          aria-label={`Select token #${holding.tokenId}`}
+                          checked={selected}
+                          disabled={scan.running}
+                          onCheckedChange={() => toggleToken(holding.id)}
+                        />
+                      </TableCell>
+                      <TableCell className="px-3">
+                        <div className="flex items-center gap-2.5">
+                          <TokenImage src={holding.imageUrl} alt="" />
+                          {holding.openseaUrl ? (
+                            <a
+                              href={holding.openseaUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-sm font-medium hover:underline"
+                              onClick={onExternalLinkClick(
+                                holding.openseaUrl
+                              )}
+                            >
+                              {holding.name || `#${holding.tokenId}`}
+                            </a>
+                          ) : (
+                            <span className="text-sm font-medium">
+                              {holding.name || `#${holding.tokenId}`}
+                            </span>
+                          )}
+                          {holding.quantity !== 1 ? (
+                            <Badge
+                              variant="secondary"
+                              className="h-5 px-1.5 text-xs"
+                            >
+                              ×{formatAmount(holding.quantity)}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-3">
+                        <div
+                          className="flex flex-col gap-0.5"
+                          title={holding.owner.address}
+                        >
+                          <span className="text-[13px] font-medium">
+                            {holding.owner.label}
                           </span>
-                        )}
-                        {holding.quantity !== 1 ? (
-                          <Badge
-                            variant="secondary"
-                            className="h-5 px-1.5 text-xs"
+                          <span className="text-muted-foreground text-xs">
+                            {shortenAddress(holding.owner.address)}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-3">
+                        <RarityRank row={holding} maxRank={maxRank} />
+                      </TableCell>
+                      <TableCell className="w-[132px] px-3">
+                        <IntentActions className="flex items-center justify-end gap-1.5">
+                          <Button
+                            size="xs"
+                            onClick={() =>
+                              goToPortfolioAction('/bulk-sell', [holding.id])
+                            }
                           >
-                            ×{formatAmount(holding.quantity)}
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="px-3">
-                      <div
-                        className="flex flex-col gap-0.5"
-                        title={holding.owner.address}
-                      >
-                        <span className="text-[13px] font-medium">
-                          {holding.owner.label}
-                        </span>
-                        <span className="text-muted-foreground text-xs">
-                          {shortenAddress(holding.owner.address)}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="px-3">
-                      <RarityRank row={holding} maxRank={maxRank} />
-                    </TableCell>
-                  </TableRow>
-                ))
+                            Sell
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              goToPortfolioAction('/transfer', [holding.id])
+                            }
+                          >
+                            Transfer
+                          </Button>
+                        </IntentActions>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })
               )}
             </TableBody>
           </Table>

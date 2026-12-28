@@ -20,6 +20,7 @@ import {
   walletFolder,
 } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
+import { holdButton } from '../support/hold'
 import { holdingsFixture, holdingsSpread } from '../support/fixtures/holdings'
 import {
   guardOpenSeaHost,
@@ -143,9 +144,9 @@ test('an ERC-1155 transfer carries the chosen unit count', async ({
   await screen.getByLabel('Or paste an address').fill(DESTINATION)
   await screen.getByLabel('Or paste an address').press('Tab')
 
-  const button = screen.getByRole('button', { name: 'Transfer 3 units' })
+  const button = screen.getByRole('button', { name: 'Hold to transfer 3 units' })
   await expect(button).toBeEnabled()
-  await button.click()
+  await holdButton(browser, button)
 
   await expect
     .poll(() => rpc.count('eth_sendRawTransaction'))
@@ -349,7 +350,10 @@ test('a rescan keeps a spent token blocked', async ({
   await token.check()
   await screen.getByLabel('Or paste an address').fill(DESTINATION)
   await screen.getByLabel('Or paste an address').press('Tab')
-  await screen.getByRole('button', { name: 'Transfer 1 NFT' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to transfer 1 NFT' })
+  )
 
   await expect.poll(() => rpc.count('eth_sendRawTransaction')).toBe(1)
 
@@ -379,7 +383,7 @@ test('a rescan keeps a spent token blocked', async ({
     screen.getByRole('checkbox', { name: 'Select token #1' })
   ).toBeDisabled()
 
-  await screen.getByRole('button', { name: 'Rescan' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect.poll(() => holdings.count).toBe(2)
 
   const sent = screen.getByText('Sent', { exact: true })
@@ -526,7 +530,10 @@ test('a replaced transaction is linked by its replacement hash', async ({
   await token.check()
   await screen.getByLabel('Or paste an address').fill(DESTINATION)
   await screen.getByLabel('Or paste an address').press('Tab')
-  await screen.getByRole('button', { name: 'Transfer 1 NFT' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to transfer 1 NFT' })
+  )
 
   await expect.poll(() => sends).toBe(1)
   const row = screen.getByRole('row').filter({ hasText: 'Unconfirmed' })

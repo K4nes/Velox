@@ -110,7 +110,9 @@ test('one bid covers one selected token', async ({
   await expect(
     screen.getByText('No active collection offers')
   ).not.toBeVisible()
-  await expect(screen.getByRole('button', 'Accept 0 offers')).toBeDisabled()
+  await expect(
+    screen.getByRole('button', { name: 'Hold to accept offers' })
+  ).toBeDisabled()
 
   await screen
     .getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
@@ -124,7 +126,9 @@ test('one bid covers one selected token', async ({
   )
   await expect(selected).toHaveText('1')
   await expect(covered).toHaveText('1')
-  await expect(screen.getByRole('button', 'Accept 1 offer')).toBeEnabled()
+  await expect(
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  ).toBeEnabled()
 
   await expectHeldInventoryHeader(screen, 16)
   await expectInventoryClamps(browser)
@@ -323,7 +327,7 @@ test('a Scatter collection URL is refused without a provider request', async ({
     .getByLabel(READ_COLLECTION_LABEL, { exact: true })
     .fill(`https://scatter.art/c/${SCATTER_SLUG}/42`)
   await expect(screen.getByText(SCATTER_REFUSAL)).toHaveCount(0)
-  await screen.getByRole('button', { name: 'Scan held NFTs' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect(refusal).toBeVisible()
 
   expect(collection.count).toBe(0)

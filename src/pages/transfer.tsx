@@ -1,14 +1,7 @@
-import { RefreshCw } from 'lucide-react'
+import { Scan } from 'lucide-react'
 
-import {
-  COLLECTION_FIELD_LABEL,
-  COLLECTION_FIELD_PLACEHOLDER,
-} from '@/components/collection-field'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
-import { WalletSelect } from '@/components/wallet-select'
+import { CollectionScanBar } from '@/components/collection-scan-bar'
+import { usePortfolioHandoff } from '@/hooks/use-portfolio-handoff'
 import { useTransferRun } from '@/hooks/run/use-transfer-run'
 import { useTransferScan } from '@/hooks/scan/use-transfer-scan'
 import { Inventory } from '@/pages/transfer/inventory'
@@ -25,6 +18,40 @@ export function TransferPage() {
     onDeselect: scan.deselect,
     store: transferStore,
   })
+  // A row is selectable only after its standard probe answers, so the
+  // selection waits for the probes rather than dropping every token.
+  const selectionReady =
+    scan.state.status === 'ready' &&
+    !scan.rows.some((row) => row.blocked === 'checking')
+
+  usePortfolioHandoff({
+    busy: scan.running || run.running,
+    onReceive: (handoff) => {
+      transferStore.set({
+        url: handoff.collectionInput,
+        walletIds: handoff.walletIds,
+        state: { status: 'idle' },
+        tokens: [],
+        query: '',
+        selectedKeys: [],
+        amounts: new Map(),
+        spent: new Map(),
+      })
+    },
+    selectionReady,
+    onApplySelection: (keys) => {
+      const selectable = new Set(
+        scan.rows
+          .filter((row) => row.selectable)
+          .map((row) => row.token.key)
+      )
+      for (const key of keys) {
+        if (selectable.has(key) && !scan.selectedKeys.includes(key)) {
+          scan.toggleToken(key)
+        }
+      }
+    },
+  })
 
   function check() {
     run.reset()
@@ -33,47 +60,22 @@ export function TransferPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-6 lg:h-[calc(100svh-3rem)] lg:flex-none lg:min-h-0 lg:overflow-hidden">
-      <Card className="gap-3 p-4 lg:flex-row lg:items-end">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="collection-url" className="text-xs font-medium">
-            {COLLECTION_FIELD_LABEL}
-          </label>
-          <Input
-            id="collection-url"
-            value={scan.url}
-            onChange={(event) => scan.changeUrl(event.target.value)}
-            placeholder={COLLECTION_FIELD_PLACEHOLDER}
-            disabled={scan.running || run.running}
-          />
-        </div>
-
-        <div
-          className="flex flex-col gap-1.5 lg:w-[280px]"
-          role="group"
-          aria-labelledby="transfer-wallet-label"
-        >
-          <span id="transfer-wallet-label" className="text-xs font-medium">
-            Wallet
-          </span>
-          <WalletSelect
-            groups={scan.groups}
-            selected={scan.selectedWallets}
-            onSelectedChange={scan.changeWallets}
-            disabled={scan.running || run.running}
-            aria-labelledby="transfer-wallet-label"
-            className="w-full"
-          />
-        </div>
-
-        <Button
-          className="shrink-0"
-          onClick={check}
-          disabled={!scan.canScan || run.running}
-        >
-          {scan.running ? <Spinner data-icon="inline-start" /> : <RefreshCw />}
-          Rescan
-        </Button>
-      </Card>
+      <CollectionScanBar
+        inputId="collection-url"
+        url={scan.url}
+        onUrlChange={scan.changeUrl}
+        urlDisabled={scan.running || run.running}
+        groups={scan.groups}
+        selectedWallets={scan.selectedWallets}
+        onWalletsChange={scan.changeWallets}
+        walletsDisabled={scan.running || run.running}
+        walletLabelId="transfer-wallet-label"
+        actionLabel="Check"
+        actionIcon={<Scan />}
+        actionDisabled={!scan.canScan || run.running}
+        busy={scan.running}
+        onAction={check}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
         <Inventory
@@ -101,6 +103,7 @@ export function TransferPage() {
           destination={run.destination}
           selections={scan.selection}
           selectionGroups={scan.selectionGroups}
+          chain={scan.collection?.chain ?? null}
           summary={run.summary}
           error={run.error}
           blockedReason={run.blockedReason}

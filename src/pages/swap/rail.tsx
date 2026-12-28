@@ -1,3 +1,4 @@
+import { PanelHeader } from '@/components/panel-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -66,12 +67,14 @@ export function SwapRail({
   return (
     <div className="flex w-full shrink-0 flex-col lg:w-[300px]">
       <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
-        <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-          <h2 className="truncate text-[13px] font-semibold">Swap</h2>
-          <Badge variant="secondary">
-            {walletCount} {walletCount === 1 ? 'wallet' : 'wallets'}
-          </Badge>
-        </div>
+        <PanelHeader
+          title="Swap"
+          badge={
+            <Badge variant="secondary">
+              {walletCount} {walletCount === 1 ? 'wallet' : 'wallets'}
+            </Badge>
+          }
+        />
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           <dl className="flex flex-col gap-2">

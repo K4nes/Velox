@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ChartLine, Download, Plus, X } from 'lucide-react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+} from 'react'
+import { ChartLine, Copy, Download, Plus, X } from 'lucide-react'
+import { toBlob } from 'html-to-image'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import {
-  COLLECTION_FIELD_LABEL,
-  COLLECTION_FIELD_PLACEHOLDER,
-} from '@/components/collection-field'
+import { CollectionScanBar } from '@/components/collection-scan-bar'
+import { PanelHeader } from '@/components/panel-header'
+import { SegmentedControl } from '@/components/segmented-control'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { WalletSelect } from '@/components/wallet-select'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { chainBySlug } from '@/config/chains'
 import { useWalletGroups } from '@/hooks/data/use-wallets'
 import { exportCard as saveCard } from '@/lib/card/card-export'
@@ -35,6 +38,18 @@ import { MAX_IMAGES, pnlCard, usePnlCard } from './card-state'
 
 const DEFAULT_POSITION: ImagePosition = { x: 50, y: 50 }
 
+// The studio mat behind the card: a quiet dot grid, not a texture that competes
+// with the preview.
+const STUDIO_MAT: CSSProperties = {
+  backgroundImage:
+    'radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--border) 60%, transparent) 1px, transparent 0)',
+  backgroundSize: '16px 16px',
+}
+
+// A logo the browser cannot re-fetch should blank the image, not fail the copy.
+const BLANK_PIXEL =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 export function PnlCardPage() {
   const {
     collectionUrl,
@@ -51,6 +66,7 @@ export function PnlCardPage() {
   } = usePnlCard()
   const [running, setRunning] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [wallets, setWallets] = useState<StoredWallet[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -354,6 +370,40 @@ export function PnlCardPage() {
     }
   }
 
+  async function copyImage() {
+    const node = cardRef.current
+    if (node === null) return
+    if (navigator.clipboard?.write === undefined) {
+      toast.error('This browser cannot copy images')
+      return
+    }
+
+    setCopying(true)
+    try {
+      const { width, height } = node.getBoundingClientRect()
+      if (width === 0 || height === 0) {
+        throw new Error('The card is not on screen')
+      }
+      const blob = await toBlob(node, {
+        width: Math.round(width),
+        height: Math.round(height),
+        pixelRatio: 2,
+        imagePlaceholder: BLANK_PIXEL,
+      })
+      if (blob === null) {
+        throw new Error('The card could not be rendered as an image')
+      }
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'image/png': blob }),
+      ])
+      toast.success('Card copied to clipboard')
+    } catch (failure) {
+      toast.error(toMessage(failure))
+    } finally {
+      setCopying(false)
+    }
+  }
+
   return (
     <Tabs
       value={format}
@@ -364,42 +414,20 @@ export function PnlCardPage() {
       }}
       className="flex flex-1 flex-col gap-4 p-6"
     >
-      <Card className="gap-3 p-4 lg:flex-row lg:items-end">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="collection-url" className="text-xs font-medium">
-            {COLLECTION_FIELD_LABEL}
-          </label>
-          <Input
-            id="collection-url"
-            value={collectionUrl}
-            onChange={(event) => pnlCard.setCollectionUrl(event.target.value)}
-            placeholder={COLLECTION_FIELD_PLACEHOLDER}
-          />
-        </div>
-        <div
-          className="flex flex-col gap-1.5 lg:w-[280px]"
-          role="group"
-          aria-labelledby="wallet-label"
-        >
-          <span id="wallet-label" className="text-xs font-medium">
-            Wallet
-          </span>
-          <WalletSelect
-            groups={groups}
-            selected={walletIds}
-            onSelectedChange={pnlCard.setWalletIds}
-            className="w-full"
-          />
-        </div>
-        <Button
-          className="shrink-0"
-          onClick={() => void check()}
-          disabled={busy || collectionUrl.trim() === ''}
-        >
-          {busy ? <Spinner /> : <ChartLine />}
-          Check PnL
-        </Button>
-      </Card>
+      <CollectionScanBar
+        inputId="collection-url"
+        url={collectionUrl}
+        onUrlChange={pnlCard.setCollectionUrl}
+        groups={groups}
+        selectedWallets={walletIds}
+        onWalletsChange={pnlCard.setWalletIds}
+        walletLabelId="wallet-label"
+        actionLabel="Check PnL"
+        actionIcon={<ChartLine />}
+        actionDisabled={busy || collectionUrl.trim() === ''}
+        busy={busy}
+        onAction={() => void check()}
+      />
 
       {quote.failure?.kind === 'missing-key' && quote.price === null && (
         <p role="status" className="text-muted-foreground text-sm">
@@ -411,97 +439,133 @@ export function PnlCardPage() {
         </p>
       )}
 
-      {formats.map((option) => (
-        <TabsContent
-          key={option}
-          value={option}
-          className="flex min-h-0 flex-1 items-center justify-center [container-type:size] focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <CardPreview
-            cardRef={option === format ? cardRef : null}
-            format={option}
-            name={collection?.name ?? ''}
-            logo={collection?.imageUrl ?? ''}
-            image={active}
-            position={position}
-            onPosition={moveImage}
-            price={quote.price}
-            priceLoading={quote.loading}
-            stats={stats}
-          />
-        </TabsContent>
-      ))}
-
-      <Card className="flex-row flex-wrap items-center justify-between gap-4 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-muted-foreground text-xs font-medium">
-            Format
-          </span>
-          <TabsList aria-label="Format">
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <Card className="flex min-h-0 flex-col gap-0 py-0">
+          <PanelHeader title="Preview" subtitle={active?.label ?? ''} />
+          <div
+            style={STUDIO_MAT}
+            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6"
+          >
             {formats.map((option) => (
-              <TabsTrigger key={option} value={option}>
-                {option}
-              </TabsTrigger>
+              <TabsContent
+                key={option}
+                value={option}
+                className="flex min-h-0 w-full flex-1 items-center justify-center [container-type:size] focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <CardPreview
+                  cardRef={option === format ? cardRef : null}
+                  format={option}
+                  name={collection?.name ?? ''}
+                  logo={collection?.imageUrl ?? ''}
+                  image={active}
+                  position={position}
+                  onPosition={moveImage}
+                  price={quote.price}
+                  priceLoading={quote.loading}
+                  stats={stats}
+                />
+              </TabsContent>
             ))}
-          </TabsList>
-          <Separator
-            orientation="vertical"
-            className="h-6 data-vertical:self-center"
-          />
-          <span className="text-muted-foreground text-xs font-medium">
-            Image
-          </span>
-          {uploads.map((image) => (
-            <div key={image.id} className="relative">
-              <button
-                type="button"
-                aria-label={image.label === '' ? 'Collection image' : image.label}
-                aria-pressed={image.id === active?.id}
-                onClick={() => pnlCard.setActiveImageId(image.id)}
-                className={cn(
-                  'block h-9 w-16 overflow-hidden rounded-lg border',
-                  image.id === active?.id && 'ring-2 ring-ring',
-                )}
-              >
-                <img src={image.src} alt="" className="size-full object-cover" />
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove ${image.label === '' ? 'image' : image.label}`}
-                onClick={() => removeImage(image.id)}
-                className="bg-background text-muted-foreground hover:text-foreground absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border"
-              >
-                <X className="size-3" />
-              </button>
+            <p className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+              {format === 'Landscape' ? '959 × 600' : '600 × 959'} px
+            </p>
+          </div>
+        </Card>
+
+        <Card className="flex min-h-0 flex-col justify-start gap-4 p-4">
+          <div className="flex flex-col gap-2">
+            <span className="text-muted-foreground text-xs font-medium">
+              Format
+            </span>
+            <SegmentedControl
+              options={formats.map((option) => ({
+                value: option,
+                label: option,
+              }))}
+              value={format}
+              onValueChange={pnlCard.setFormat}
+              ariaLabel="Format"
+              fullWidth
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-muted-foreground text-xs font-medium">
+              Artwork
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {uploads.map((image) => (
+                <div key={image.id} className="relative">
+                  <button
+                    type="button"
+                    aria-label={
+                      image.label === '' ? 'Collection image' : image.label
+                    }
+                    aria-pressed={image.id === active?.id}
+                    onClick={() => pnlCard.setActiveImageId(image.id)}
+                    className={cn(
+                      'block aspect-[16/10] w-full overflow-hidden rounded-lg border',
+                      image.id === active?.id && 'ring-2 ring-ring',
+                    )}
+                  >
+                    <img
+                      src={image.src}
+                      alt=""
+                      className="size-full object-cover"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${image.label === '' ? 'image' : image.label}`}
+                    onClick={() => removeImage(image.id)}
+                    className="bg-background text-muted-foreground hover:text-foreground absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+              ))}
+              {uploads.length < MAX_IMAGES && (
+                <button
+                  type="button"
+                  aria-label="Add image"
+                  onClick={() => fileInput.current?.click()}
+                  className="text-muted-foreground hover:text-foreground hover:bg-muted/50 flex aspect-[16/10] w-full items-center justify-center rounded-lg border border-dashed"
+                >
+                  <Plus className="size-4" />
+                </button>
+              )}
             </div>
-          ))}
-          {uploads.length < MAX_IMAGES && (
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={pickImage}
+            />
+          </div>
+
+          <div className="mt-auto -mx-4 -mb-4 flex shrink-0 flex-col gap-2 border-t p-4">
+            <Button
+              variant="default"
+              className="h-10 w-full"
+              onClick={() => void exportCard()}
+              disabled={exporting}
+            >
+              {exporting ? <Spinner /> : <Download />}
+              Export PNG
+            </Button>
             <Button
               variant="outline"
-              className="h-9 w-16"
-              aria-label="Add image"
-              onClick={() => fileInput.current?.click()}
+              className="h-10 w-full"
+              onClick={() => void copyImage()}
+              disabled={copying}
             >
-              <Plus />
+              {copying ? <Spinner /> : <Copy />}
+              Copy image
             </Button>
-          )}
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={pickImage}
-          />
-        </div>
-        <Button
-          className="shrink-0"
-          onClick={() => void exportCard()}
-          disabled={exporting}
-        >
-          {exporting ? <Spinner /> : <Download />}
-          Export Card
-        </Button>
-      </Card>
+          </div>
+        </Card>
+      </div>
     </Tabs>
   )
 }

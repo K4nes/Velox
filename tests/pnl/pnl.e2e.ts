@@ -1,5 +1,7 @@
 import { test } from '@e2e-dev/web'
+import type { Browser } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import type { App, Screen } from 'e2e'
 import { coinmarketcapConnection } from '../support/data'
 import {
   PINNED_NOW,
@@ -316,6 +318,61 @@ test('the lifetime filters survive a round trip through another page', async ({
   await expect(
     screen.getByRole('combobox', { name: 'Sort collections' }),
   ).toHaveText('Highest PnL')
+  await expect(
+    screen.getByRole('row').filter({ hasText: 'Mock Collection' }),
+  ).toBeVisible()
+})
+
+async function seedMonthlyRecord(
+  app: App,
+  browser: Browser,
+  screen: Screen,
+): Promise<void> {
+  await app.open('/pnl/monthly')
+  await seedVelox(browser, {
+    pnlRecords: [pnlRecordFixture({ name: 'Mock Collection' })],
+  })
+  await app.open('/pnl/monthly')
+  await expect(
+    screen.getByRole('row').filter({ hasText: 'Mock Collection' }),
+  ).toBeVisible()
+}
+
+async function deleteMonthlyRecord(screen: Screen): Promise<void> {
+  // The row action bar is hidden until the row is hovered.
+  await screen
+    .getByRole('row')
+    .filter({ hasText: 'Mock Collection' })
+    .hover()
+  await screen
+    .getByRole('button', { name: 'Delete Mock Collection record' })
+    .click()
+}
+
+test('deleting a monthly PnL record shows an Undo action', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await seedMonthlyRecord(app, browser, screen)
+  await deleteMonthlyRecord(screen)
+
+  await expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible()
+})
+
+test('Undo restores a deleted monthly PnL record', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await seedMonthlyRecord(app, browser, screen)
+  await deleteMonthlyRecord(screen)
+  await expect(
+    screen.getByRole('row').filter({ hasText: 'Mock Collection' }),
+  ).toHaveCount(0)
+
+  await screen.getByRole('button', { name: 'Undo' }).click()
+
   await expect(
     screen.getByRole('row').filter({ hasText: 'Mock Collection' }),
   ).toBeVisible()

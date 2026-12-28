@@ -2,7 +2,7 @@
   "name": "velox",
   "private": true,
   "license": "MIT",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -47,6 +47,7 @@
     "react-day-picker": "^10.0.3",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.8",
+    "reicon-react": "^1.2.7",
     "shadcn": "^4.24.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",

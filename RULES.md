@@ -11,6 +11,7 @@ Read the section a change touches, not the whole file. Under **UI conventions** 
 heading per shape: [Type scale](#type-scale), [Page shell](#page-shell),
 [Panel header](#panel-header), [Scan bar](#scan-bar), [Table](#table), [Rail](#rail),
 [Controls](#controls), [Stat tile](#stat-tile),
+[Promoted patterns](#promoted-patterns),
 [Deliberate exceptions](#deliberate-exceptions).
 
 ## Components
@@ -40,12 +41,11 @@ Animate UI has no primitive for every component (`button`, `card`, `input`,
 | --- | --- | --- |
 | `components/ui/` | library components (shadcn + Animate UI) | vendored; edit only what belongs to every instance |
 | `components/layout/` | page chrome: `app-layout`, `app-header`, `app-sidebar`, `app-context-menu` | wraps every route |
-| `components/theme/` | `theme-provider` | app-wide provider |
-| `components/lightswind/` | `toggle-theme` | different vendor, not read by the animate CLI |
+| `components/motion/` | animated interaction primitives: `clipped-tabs`, `desktop-submenu`, `hold-confirm-button`, `intent-surface` | shared motion; no theme provider |
 | `components/dither-kit/` | dithered chart primitives (`area-chart`, `tooltip`, `sparkline`, …) | different vendor; imported by the PnL pages |
 | `pages/` | route components | mirrors the URL structure |
 | `pages/<feature>/` | a page's own components | colocate while there is one consumer |
-| `components/<name>.tsx` | a shared component used by several pages (e.g. `wallet-select.tsx`) | not in `ui/`, not in `layout/` |
+| `components/<name>.tsx` | a shared component used by several pages (e.g. `wallet-select.tsx`, `panel-header.tsx`, `collection-scan-bar.tsx`, `segmented-control.tsx`, `held-inventory-header.tsx`, `confirm-dialog.tsx`, `reicon-frame.tsx`) | not in `ui/`, not in `layout/` |
 
 Promote a colocated component to `components/` once a second page in the same domain
 uses it. `wallet-select.tsx` is already there — it is expected on many pages.
@@ -158,27 +158,33 @@ body goes below 11px, and no display size is introduced above the stat tile's 18
   Never repeat it as an `h1` in the body.
 - Target is 1024px and up. Below that only the chrome collapses — the shell, the scan bar
   and the table + rail split. Dense stat grids may still step at `sm`/`md`.
+- `mint/tasks` opens with a task dock card (`TaskList`, a shadcn `Card` dock in the
+  `p-6 gap-4` workspace) holding per-task pill `TabsTrigger`s, `‹`/`›` outline scroll
+  buttons when the row overflows, and `+ New task`; selecting a task swaps the workspace
+  beneath it.
 
 ### Panel header
 
 The bar at the top of a card that holds a table, a rail panel or a form.
 
 ```tsx
-<div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-  <div className="flex min-w-0 items-center gap-2">
-    <h2 className="truncate text-[13px] font-semibold">Held NFT Inventory</h2>
-    <Badge variant="secondary">0 items</Badge>
-  </div>
-  <Input className="w-60" placeholder="Filter by token" />
-</div>
+<PanelHeader
+  title="Held NFT Inventory"
+  badge={<Badge variant="secondary">0 items</Badge>}
+  actions={<Input className="w-60" placeholder="Filter by token" />}
+/>
 ```
 
 48px tall, one divider, 16px inset, 13px semibold title. The title and its row count
 are one group on the left; the filter, where the page has one, sits alone on the right.
 The card that owns it: `gap-0 overflow-hidden py-0`.
 
-A title *inside* a card body is the same 13px semibold — not `CardTitle` (16px), not a
-bare `p` at body size.
+`PanelHeader` (`src/components/panel-header.tsx`) is the single shared 48px card header
+bar: it renders that `h-12 shrink-0 items-center justify-between gap-3 border-b px-4`
+row from `title`, `badge`, optional `subtitle` and `actions` (plus `titleId` and
+`className`). Cards across the app use it, and `HeldInventoryHeader` wraps it for the
+inventory cards instead of repeating the markup. A title *inside* a card body is the same
+13px semibold — not `CardTitle` (16px), not a bare `p` at body size.
 
 ### Scan bar
 
@@ -191,7 +197,7 @@ The "collection URL + wallets + action" card.
     <Input />
   </div>
   <div className="flex flex-col gap-1.5 lg:w-[280px]" role="group">…WalletSelect…</div>
-  <Button className="shrink-0">Check</Button>
+  <Button variant="outline" className="shrink-0">Check</Button>
 </Card>
 ```
 
@@ -203,12 +209,22 @@ The read-only pages name no provider in the label, because a list of supported
 marketplaces belongs in the docs. The two Mint cards label the field
 `Collection URL or slug (OpenSea / Scatter)`, because both providers work there.
 
-Both strings live in `components/collection-field.ts`, and the five pages read them from
-there. A page that spells its own is caught by `scripts/check-collection-label.mjs`.
+`CollectionScanBar` (`src/components/collection-scan-bar.tsx`) is the shared scan bar
+component: it renders this card, the `Wallet` field (`WalletSelect`) and the outline
+action button. Its `label` and `placeholder` default to `COLLECTION_FIELD_LABEL` and
+`COLLECTION_FIELD_PLACEHOLDER` from `components/collection-field.ts`; the Mint pages pass
+their Scatter-aware label and placeholder explicitly. A page that spells its own read copy
+is caught by `scripts/check-collection-label.mjs`.
 
 ### Table
 
-- Header label: `text-muted-foreground px-3 text-xs font-medium` on every `TableHead`.
+- Header row: `TableHead` in `ui/table.tsx` already provides `h-10 px-4 text-xs
+  font-medium text-muted-foreground` — 40px tall, 16px insets, the muted label style.
+  Cells use the same `px-4` inset. Call sites pass only width/alignment classes for a
+  column, never redundant `px-3` or typography overrides.
+- Status is a dot-free pill or label: a `Badge` (`variant="secondary"` with tone classes,
+  as `EligibilityStatusBadge` does) or the tinted `RunStatusCell` label. No status dot
+  spans, no icon before a status word.
 - A table card opens with a 48px bar (`h-12 px-4`): title and row count where the page has
   them, the filter (`w-60`) where it has one. The pnl tables use the same bar for search
   and sort only. No table starts directly at the column labels.
@@ -235,6 +251,11 @@ them there, but its CTA lives in the rail footer beside the blocked reason, run 
 progress that decide whether it can be pressed. All four batch pages (`bulk-sell`,
 `instant-sell`, `transfer`, `swap`) follow the rail footer rule.
 
+`bulk-sell` puts its two modes in a page-level toggle above the scan bar instead of two
+separate rails: a `TabsList` (`h-9`, two equal columns, `sm:w-[320px]`) labelled
+`Create listings` and `Cancel listings`. Both tabs share the scan bar above and render
+their own inventory table and rail body below it.
+
 ### Controls
 
 | Role | Value |
@@ -245,6 +266,11 @@ progress that decide whether it can be pressed. All four batch pages (`bulk-sell
 | filter row | `h-12` + `px-4` (the divider belongs to the bar above) |
 | toolbar action | default (32px) |
 | page-level CTA | `h-10` (40px) |
+
+`SegmentedControl` (`src/components/segmented-control.tsx`) is the accessible segmented
+button group (`role="group"`, `aria-pressed` buttons, `ariaLabelledBy`/`ariaLabel`,
+optional `fullWidth` grid). Mint mode, Swap slippage tolerance and PnL Card format use it
+rather than a `TabsList` or hand-rolled buttons.
 
 Sort selects carry an `aria-label`; no visible `Sort:` prefix.
 
@@ -259,6 +285,35 @@ Label `text-[11px] font-medium tracking-wide uppercase`, value `text-lg font-sem
 secondary `text-[11px]`. Page-level tiles use this scale; the three-up strip inside
 `instant-sell` stays at 13px because it is a dense summary, not a headline.
 
+### Promoted patterns
+
+These came out of the UX v2 redesign and are the shape to copy when a page needs the same
+job. They are page patterns, not vendored primitives.
+
+- **Identity bar** (`portfolio`): one `min-h-16` card row (`flex-row flex-wrap
+  items-center justify-between gap-4 px-4 py-3`). The left group holds the collection
+  thumbnail (`size-9 rounded-lg`), a `font-heading text-sm font-semibold` name and its
+  chain/marketplace badge; the right group holds the compact summary metrics (owned, best,
+  floor, wallets). Its skeleton mirrors the same row.
+- **Editorial hero** (`pnl/lifetime`): the top card (`p-5`) leads with the 11px uppercase
+  label and the large `font-heading text-2xl font-semibold tabular-nums` cumulative figure,
+  signed when positive, with the supporting stats beneath it.
+- **Action row** (`settings/data-section`): a `h-14 px-4` bar in a
+  `gap-0 overflow-hidden py-0` card, 13px semibold title on the left and the buttons on the
+  right. It carries zero descriptive copy; a needed note goes in an `sr-only` span.
+- **Hold to confirm** (`components/motion/hold-confirm-button.tsx`): `HoldConfirmButton`
+  requires a 1200ms hold (`durationMs={1200}`) with a `clip-path` fill; pointer leave,
+  blur, cancel or escape clears the hold. Instant Sell and Transfer use it for their batch
+  CTA so one stray click cannot start a run.
+- **Intent actions** (`components/motion/intent-surface.tsx`): wrap a row in
+  `IntentSurface` and its secondary actions in `IntentActions`. Actions are hidden until
+  hover, `focus-within`, or `active` (`data-intent-active="true"` on the selected row), and
+  stay visible on touch (`hover: none`). Table rows, task rows, endpoint/key rows, wallet
+  rows and PnL rows use this so the row keeps its name and value as the emphasis.
+- **One primary CTA per view**: the scan bar's `Check` is `variant="outline"` (with a
+  spinner while running), so the page's single default button stays the batch CTA in the
+  rail footer. Do not promote `Check` back to the primary variant.
+
 ### Deliberate exceptions
 
 Do not normalise these:
@@ -267,7 +322,9 @@ Do not normalise these:
   height only at `xl` (`xl:h-[calc(100svh-3rem)]`). Below `xl`, inside the 1024px target,
   the panes stack on purpose and the page scrolls; the left list gets a fixed height so its
   own body still scrolls.
-- `mint/tasks`: the task list, the collection bar and the run table
+- `mint/tasks`: `TaskList` renders as a shadcn `Card` dock (not a panel header) inside
+  the `p-6 gap-4` workspace, with per-task pill `TabsTrigger`s, `‹`/`›` outline scroll
+  buttons on overflow and `+ New task`; the collection bar and the run table
   (`src/pages/mint/run-table.tsx`) have no header bar.
 - `mint/tasks`: the Mint Stage picker lists every stage in the drop, on purpose. OpenSea picks
   the stage server-side, so the picker is how the operator targets the stage they mean to mint
@@ -297,8 +354,8 @@ Do not normalise these:
 - `mint/tasks`: no status line under the collection field. Tasks mint independently, so one task
   minting must never disable or explain another; check and mint failures surface as toasts, not
   as a bar under the URL. Do not reintroduce `Another task is minting` or `Drop is not minting`.
-- `mint/tasks` is a workspace, not a document: `min-h-[calc(100svh-3rem)] flex-col p-6`,
-  `lg:h-[calc(100svh-3rem)] lg:min-h-0 lg:overflow-hidden` - no `flex-1`, no `gap-4`.
+- `mint/tasks` is a workspace, not a document: `flex-1 flex-col gap-4 p-6`,
+  `lg:h-[calc(100svh-3rem)] lg:min-h-0 lg:overflow-hidden`.
 - The 404 page renders `<div className="p-6">` around its `Go to Tasks` link, and takes its
   title from the route.
 - Empty states keep their page copy and their height. Use the shared components in
@@ -310,10 +367,49 @@ Do not normalise these:
 
 ## Theme
 
-`ThemeProvider` in `components/theme/theme-provider.tsx` is the single source of
-truth for theme state. Only it touches the theme's `localStorage` entry and the `dark`
-class. Other preferences keep their own key and their own owner, as `wallet-chain` does
-in `wallet-profiles`.
+Velox is dark-only. `index.html` sets `<html class="dark">` and `src/index.css` declares
+the dark palette directly on `:root` with `color-scheme: dark`. Do not reintroduce a light
+theme toggle or `ThemeProvider`. Other preferences keep their own key and their own owner,
+as `wallet-chain` does in `wallet-profiles`.
+
+The palette is the dark zinc OKLCH token set referenced as `b3ZgkpUXvk`. Neutral zinc
+surfaces (`--background`, `--card`, `--popover`, `--secondary`, `--muted`, `--accent`,
+`--sidebar`) carry the slight 285–286 hue; `--border` and `--input` are 15% white; `--ring`
+is `oklch(0.552 0.016 285.938)`; `--radius` is `0.625rem`, with the `sm`/`md`/`lg`/`xl`
+steps derived from it. Do not swap these for a neutral-grey scale or a light surface.
+
+`--chart-1` through `--chart-5` are the cyan/teal ramp: oklch hue 207–224, lightness 0.865,
+0.715, 0.609, 0.52 and 0.45. `dither-kit` charts take `color="cyan"` for that series and
+`grey` is the no-data seed. Do not hand a one-off hex or the old neutral grey ramp to a
+chart.
+
+Headings use Geist Variable: `--font-heading: 'Geist Variable', 'Inter Variable',
+sans-serif`, imported in `src/main.tsx` from `@fontsource-variable/geist`. Use `font-heading`
+for page titles, card titles and the editorial hero; body copy stays `--font-sans` (Inter
+Variable).
+
+## Frontend Interface Design Spec
+
+- **Layout and information:** no boxes inside boxes, no nested cards, no extra dividers;
+  no taglines, subtitles, secondary labels, or explanatory text; separate levels of content
+  with alignment and spacing.
+- **Visuals, color, and whitespace:** no gradients, saturated colors, neon colors, or
+  complex shadows; headings bolder and higher-contrast than lighter/paler body text; generous
+  1.5× whitespace.
+- **Type, grid, and icons:** headings 18px bold (600/700), body 14px or 16px regular (400)
+  or medium (500); every spacing value a whole multiple of 4px; corner radius 8px–40px by
+  component size and level; icons from `reicon-react` (`ReiconFrame`: 18px glyph, 1.5px
+  stroke width inside a transparent 24px × 24px frame).
+- **Interaction and desktop menus:** hide secondary action buttons by default and reveal
+  them by intent (`IntentSurface` / `IntentActions`); desktop multi-level menus
+  (`DesktopSubmenu`) use open delay, close delay, and a safe triangle from pointer to
+  submenu corners.
+- **Motion:** use `--ease-out`, `--ease-in-out`, and `--ease-drawer` tokens in
+  `src/index.css`; compositor-safe `transform`/`opacity`/`clip-path` only; ship
+  `prefers-reduced-motion` and `@media (hover: hover) and (pointer: fine)` with every
+  interaction.
+- **Render acceptance:** verify alignment, line wrapping, whitespace, and overlap in the
+  real rendered browser page.
 
 ## Verification
 

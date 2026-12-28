@@ -95,7 +95,7 @@ test('selection and price gate the listing run', async ({
   await expect(row.getByText('#1', { exact: true })).toBeVisible()
   await expect(screen.getByRole('row')).toHaveCount(17)
 
-  const create = screen.getByRole('button', { name: 'Create listings' })
+  const create = screen.getByRole('button', { name: 'List 0 NFTs' })
   await expect(create).toBeDisabled()
   await expect(screen.getByText('Select at least one token')).toBeVisible()
 
@@ -105,7 +105,7 @@ test('selection and price gate the listing run', async ({
 
   await screen.getByLabel('Price per item · ETH').fill('0.01')
   await expect(screen.getByText('Enter a price per item')).toHaveCount(0)
-  await expect(create).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'List 1 NFT' })).toBeEnabled()
 
   expect(listed).toEqual([])
 
@@ -320,7 +320,7 @@ test('page state survives a round trip through another page', async ({
   )
 
   const row = screen.getByRole('row').filter({ hasText: /Mock #7[^0-9]/ })
-  await screen.getByRole('button', { name: 'Create listings' }).click()
+  await screen.getByRole('button', { name: 'List 1 NFT' }).click()
   await expect(row).toContainText('Submitting')
 
   await screen.getByRole('link', { name: 'Settings' }).click()
@@ -493,8 +493,8 @@ test('the cancel tab withdraws an active listing in one click', async ({
   await expect(screen.getByText('Cancelled', { exact: true })).toBeVisible()
   await expect(screen.getByText('1 of 1 cancelled')).toBeVisible()
   await expect(screen.getByText(/^fills \d+m$/)).toBeVisible()
-  // The order left unchecked keeps its expiry line and was never withdrawn.
-  await expect(screen.getByText(/^expires \d+d$/)).toBeVisible()
+  // The order left unchecked keeps its expiry cell and was never withdrawn.
+  await expect(screen.getByText(/^\d+d$/)).toBeVisible()
 
   expect(cancels.length).toBe(1)
   const cancel = cancels[0]
@@ -516,8 +516,9 @@ test('the cancel tab withdraws an active listing in one click', async ({
   })
   expect(recovered.toLowerCase()).toBe(wallet.address.toLowerCase())
 
-  // Nothing reloaded: the scanned inventory is still on screen beside the rail.
-  await expect(screen.getByRole('row')).toHaveCount(17)
+  // Nothing reloaded: both orders are still on screen beside the rail.
+  await expect(screen.getByRole('row')).toHaveCount(3)
+  expect(listings.count).toBe(1)
 })
 
 test('a Scatter collection URL is refused without a provider request', async ({
@@ -569,7 +570,7 @@ test('a Scatter collection URL is refused without a provider request', async ({
     .getByLabel(READ_COLLECTION_LABEL, { exact: true })
     .fill(`https://scatter.art/c/${SCATTER_SLUG}/42`)
   await expect(screen.getByText(SCATTER_REFUSAL)).toHaveCount(0)
-  await screen.getByRole('button', { name: 'Scan held NFTs' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect(refusal).toBeVisible()
 
   // The host check is case-blind and accepts any Scatter subdomain, so the same
@@ -578,7 +579,7 @@ test('a Scatter collection URL is refused without a provider request', async ({
     .getByLabel(READ_COLLECTION_LABEL, { exact: true })
     .fill(`https://WWW.Scatter.Art/c/${SCATTER_SLUG}`)
   await expect(screen.getByText(SCATTER_REFUSAL)).toHaveCount(0)
-  await screen.getByRole('button', { name: 'Scan held NFTs' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect(refusal).toBeVisible()
 
   expect(collection.count).toBe(0)
@@ -616,7 +617,7 @@ test('the scan control answers an input that names no collection', async ({
     screen.getByRole('button', { name: /Select wallets/ }),
   ).toHaveText('Select wallets (1 selected)')
 
-  const scan = screen.getByRole('button', { name: 'Scan held NFTs' })
+  const scan = screen.getByRole('button', { name: 'Check' })
   const field = screen.getByLabel(READ_COLLECTION_LABEL, { exact: true })
   // The header's live region repeats the message for a screen reader, so the
   // sentence the operator reads is queried on its own element.

@@ -95,7 +95,7 @@ test('a rejected OpenSea key probe shows Rejected', async ({
 
   await screen.getByRole('button', { name: 'Test Key 1' }).click()
 
-  await expect(screen.getByText('Rejected')).toBeVisible()
+  await expect(screen.getByText('Rejected · 401')).toBeVisible()
 })
 
 test('a rate-limited OpenSea key probe shows Rate limited', async ({

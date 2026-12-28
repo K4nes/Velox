@@ -1,16 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Scan } from 'lucide-react'
 
-import {
-  COLLECTION_FIELD_LABEL,
-  COLLECTION_FIELD_PLACEHOLDER,
-} from '@/components/collection-field'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
-import { WalletSelect } from '@/components/wallet-select'
+import { CollectionScanBar } from '@/components/collection-scan-bar'
 import { usePageStore } from '@/hooks/use-page-store'
+import { usePortfolioHandoff } from '@/hooks/use-portfolio-handoff'
 import { useBulkSellScan } from '@/hooks/scan/use-bulk-sell-scan'
 import { useCollectionOffers } from '@/hooks/data/use-collection-offers'
 import { useInstantSellRun } from '@/hooks/run/use-instant-sell-run'
@@ -40,6 +33,7 @@ export function InstantSellPage() {
   const scan = useBulkSellScan(instantSellStore)
   const fields = usePageStore(instantSellStore)
   const offers = useCollectionOffers(scan.collection, instantSellStore)
+  const [hoveredOfferKey, setHoveredOfferKey] = useState<string | null>(null)
 
   // A settled token keeps only what it still holds. The store survives the
   // page, so a partial fill is not lost by visiting another route and back.
@@ -85,6 +79,15 @@ export function InstantSellPage() {
     )
     return () => window.clearTimeout(timer)
   }, [nextExpirySec, nowSec])
+
+  usePortfolioHandoff({
+    busy: scan.running || run.running,
+    onReceive: (handoff) => {
+      resetSoldUnits()
+      changeUrl(handoff.collectionInput)
+      changeWallets(handoff.walletIds)
+    },
+  })
 
   const planSelection = useMemo(
     () =>
@@ -186,6 +189,27 @@ export function InstantSellPage() {
     )
   }
 
+  const coveredSelectableKeys = rows
+    .filter((row) => row.remainingUnits >= 1 && row.blocked === null)
+    .map((row) => row.token.key)
+
+  function selectCovered() {
+    if (coveredSelectableKeys.length === 0) return
+    scan.selectKeys([...new Set([...scan.selectedKeys, ...coveredSelectableKeys])])
+  }
+
+  const bookChanged = useMemo(() => {
+    const expired = plan.targets.some(
+      (target) => target.offer.expiresAtSec <= nowSec
+    )
+    const failedStale =
+      run.progress?.steps.some(
+        (step) =>
+          step.status === 'failed' && /expired|changed/i.test(step.error)
+      ) ?? false
+    return expired || failedStale
+  }, [plan.targets, nowSec, run.progress])
+
   const blockedReason = explainSalesBlockers({
     collection: scan.collection,
     offers: {
@@ -223,47 +247,22 @@ export function InstantSellPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-6 lg:h-[calc(100svh-3rem)] lg:flex-none lg:min-h-0 lg:overflow-hidden">
-      <Card className="gap-3 p-4 lg:flex-row lg:items-end">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="collection-url" className="text-xs font-medium">
-            {COLLECTION_FIELD_LABEL}
-          </label>
-          <Input
-            id="collection-url"
-            value={scan.url}
-            onChange={(event) => changeUrl(event.target.value)}
-            placeholder={COLLECTION_FIELD_PLACEHOLDER}
-            disabled={scan.running || run.running}
-          />
-        </div>
-
-        <div
-          className="flex flex-col gap-1.5 lg:w-[280px]"
-          role="group"
-          aria-labelledby="instant-wallet-label"
-        >
-          <span id="instant-wallet-label" className="text-xs font-medium">
-            Wallet
-          </span>
-          <WalletSelect
-            groups={groups}
-            selected={scan.selectedWallets}
-            onSelectedChange={changeWallets}
-            disabled={scan.running || run.running}
-            aria-labelledby="instant-wallet-label"
-            className="w-full"
-          />
-        </div>
-
-        <Button
-          className="shrink-0"
-          onClick={check}
-          disabled={!scan.canScan || run.running}
-        >
-          {scan.running ? <Spinner data-icon="inline-start" /> : <Scan />}
-          Scan held NFTs
-        </Button>
-      </Card>
+      <CollectionScanBar
+        inputId="collection-url"
+        url={scan.url}
+        onUrlChange={changeUrl}
+        urlDisabled={scan.running || run.running}
+        groups={groups}
+        selectedWallets={scan.selectedWallets}
+        onWalletsChange={changeWallets}
+        walletsDisabled={scan.running || run.running}
+        walletLabelId="instant-wallet-label"
+        actionLabel="Check"
+        actionIcon={<Scan />}
+        actionDisabled={!scan.canScan || run.running}
+        busy={scan.running}
+        onAction={check}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
         <Inventory
@@ -280,6 +279,9 @@ export function InstantSellPage() {
           currencySymbol={
             plan.currency?.symbol ?? offers.ladder?.currency.symbol ?? 'ETH'
           }
+          coveredCount={coveredSelectableKeys.length}
+          onSelectCovered={selectCovered}
+          hoveredOfferKey={hoveredOfferKey}
         />
 
         <SellRail
@@ -296,6 +298,9 @@ export function InstantSellPage() {
           blockedReason={blockedReason}
           running={run.running}
           onAccept={() => void run.start(plan.targets)}
+          hoveredOfferKey={hoveredOfferKey}
+          onHoverOffer={setHoveredOfferKey}
+          bookChanged={bookChanged}
         />
       </div>
     </div>

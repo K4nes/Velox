@@ -1,10 +1,14 @@
 import { useMemo } from 'react'
 import { Image as ImageIcon, Search, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Area } from '@/components/dither-kit/area'
 import { AreaChart } from '@/components/dither-kit/area-chart'
 import { Tooltip } from '@/components/dither-kit/tooltip'
 import { XAxis } from '@/components/dither-kit/x-axis'
 import { YAxis } from '@/components/dither-kit/y-axis'
+import { IntentActions } from '@/components/motion/intent-surface'
+import { PanelHeader } from '@/components/panel-header'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -26,6 +30,8 @@ import {
 import { usePageStore } from '@/hooks/use-page-store'
 import { usePnlRecords } from '@/hooks/data/use-pnl-records'
 import { pnlLifetimeStore } from '@/pages/pnl/store'
+import { toMessage } from '@/lib/core/message'
+import { put } from '@/lib/db/db'
 import {
   formatUsd,
   lifetimeView,
@@ -65,6 +71,17 @@ function dayOf(day: string): Date {
 
 function ethText(value: bigint | null): string {
   return value === null ? '—' : `${formatEth(value)} ETH`
+}
+
+// The hero leads with the cumulative figure, so a gain carries its sign.
+function signedEthText(value: bigint | null): string {
+  if (value === null) return '—'
+  return value > 0n ? `+${formatEth(value)} ETH` : `${formatEth(value)} ETH`
+}
+
+function roiText(roi: number | null): string {
+  if (roi === null) return '—'
+  return `${roi >= 0 ? '+' : ''}${(roi * 100).toFixed(1)}%`
 }
 
 // One precision for the whole axis, or two ticks can print the same label. The
@@ -116,7 +133,7 @@ function emptyMessage(
 }
 
 export function PnlLifetimePage() {
-  const { records, loading, error, remove } = usePnlRecords()
+  const { records, loading, error, remove, reload } = usePnlRecords()
   const { query, sort } = usePageStore(pnlLifetimeStore)
   const setQuery = (next: string) => pnlLifetimeStore.set({ query: next })
   const setSort = (next: string) => pnlLifetimeStore.set({ sort: next })
@@ -147,34 +164,24 @@ export function PnlLifetimePage() {
 
   const summary = [
     {
-      label: 'Realized PnL',
-      value: ethText(totals.realized),
-      secondary: formatUsd(totals.usd.realized),
-    },
-    {
-      label: 'Unrealized PnL',
-      value: ethText(totals.unrealized),
-      secondary: formatUsd(totals.usd.unrealized),
-    },
-    {
-      label: 'Latest Net PnL',
-      value: ethText(totals.net),
-      secondary: formatUsd(totals.usd.net),
-    },
-    {
       label: 'Invested',
       value: ethText(totals.spent),
       secondary: formatUsd(totals.usd.spent),
     },
     {
-      label: 'Holdings Value',
+      label: 'Holdings',
       value: ethText(totals.holdings),
       secondary: formatUsd(totals.usd.holdings),
     },
     {
-      label: 'Net ROI',
-      value: totals.roi === null ? '—' : `${(totals.roi * 100).toFixed(1)}%`,
-      secondary: `${monthCount(ranges.tracked)} tracked`,
+      label: 'Win streak',
+      value: String(ranges.streak),
+      secondary: 'consecutive profitable months',
+    },
+    {
+      label: 'Since',
+      value: totals.from === null ? '—' : checkDateFormat.format(dayOf(totals.from)),
+      secondary: 'first complete check',
     },
   ]
 
@@ -216,39 +223,95 @@ export function PnlLifetimePage() {
       secondary: `of ${monthCount(ranges.comparable)}`,
       value: String(ranges.profitable),
     },
-    {
-      label: 'Longest win streak',
-      secondary: 'consecutive profitable months',
-      value: String(ranges.streak),
-    },
-    {
-      label: 'Since',
-      secondary: 'first complete check',
-      value: totals.from === null ? '—' : checkDateFormat.format(dayOf(totals.from)),
-    },
   ]
+
+  function deleteRecord(row: LifetimeCollection) {
+    // The undo has to hand back the whole row, not rebuild it from history.
+    const stored = records.find((record) => record.id === row.id)
+    remove(row.id)
+    toast.success(`Deleted ${row.name} latest check`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          if (stored === undefined) return
+          put('pnl-records', stored)
+            .then(reload)
+            .catch((failure: unknown) => {
+              toast.error(toMessage(failure))
+            })
+        },
+      },
+    })
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-6">
-      <Card className="gap-0 py-0">
-        <dl className="bg-border grid grid-cols-2 gap-px forced-colors:gap-0 md:grid-cols-3 xl:grid-cols-6">
-          {summary.map((stat) => (
-            <div
-              key={stat.label}
-              className="bg-card flex flex-col gap-1 px-4 py-3 forced-colors:border-b"
-            >
+      <Card className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <div className="flex min-w-0 flex-col gap-2">
+            <dl className="flex min-w-0 flex-col gap-2">
               <dt className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
-                {stat.label}
+                Latest Net PnL
               </dt>
-              <dd className="flex flex-col gap-0.5">
-                <span className="text-lg font-semibold">{stat.value}</span>
-                <span className="text-muted-foreground text-[11px]">
-                  {stat.secondary}
+              <dd className="flex flex-wrap items-center gap-3">
+                <span
+                  className={cn(
+                    'font-heading text-2xl font-semibold tabular-nums',
+                    totals.net !== null &&
+                      totals.net > 0n &&
+                      'text-pnl-positive-surface',
+                    totals.net !== null &&
+                      totals.net < 0n &&
+                      'text-pnl-negative-surface',
+                  )}
+                >
+                  {signedEthText(totals.net)}
                 </span>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    'tabular-nums',
+                    totals.roi !== null &&
+                      totals.roi > 0 &&
+                      'text-pnl-positive-surface',
+                    totals.roi !== null &&
+                      totals.roi < 0 &&
+                      'text-pnl-negative-surface',
+                  )}
+                >
+                  {roiText(totals.roi)}
+                </Badge>
+                {totals.usd.net === null ? null : (
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {formatUsd(totals.usd.net)}
+                  </span>
+                )}
               </dd>
-            </div>
-          ))}
-        </dl>
+            </dl>
+            <p className="text-muted-foreground text-xs tabular-nums">
+              Realized {ethText(totals.realized)} · Unrealized{' '}
+              {ethText(totals.unrealized)} · {monthCount(ranges.tracked)} tracked
+            </p>
+          </div>
+
+          <dl className="flex flex-wrap items-start gap-x-8 gap-y-4">
+            {summary.map((stat) => (
+              <div key={stat.label} className="flex flex-col gap-1">
+                <dt className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+                  {stat.label}
+                </dt>
+                <dd className="flex flex-col gap-0.5">
+                  <span className="text-[13px] font-medium tabular-nums">
+                    {stat.value}
+                  </span>
+                  <span className="text-muted-foreground text-[11px] tabular-nums">
+                    {stat.secondary}
+                  </span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </Card>
 
       {view.seriesChanged ? (
@@ -264,25 +327,10 @@ export function PnlLifetimePage() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <Card className="flex min-h-[336px] flex-col gap-0 py-0">
-          <div className="flex h-12 items-center justify-between border-b px-4">
-            <div className="flex flex-col">
-              <h2 className="text-[13px] font-semibold">Cumulative performance</h2>
-              <p className="text-xs text-muted-foreground">Monthly · ETH</p>
-            </div>
-            <div className="flex flex-col items-end">
-              <span className="text-[11px] font-medium text-muted-foreground tracking-[0.6px] uppercase">
-                Latest net
-              </span>
-              <span className="flex items-baseline gap-1.5">
-                <span className="text-xs font-medium">{ethText(totals.net)}</span>
-                {totals.usd.net === null ? null : (
-                  <span className="text-[11px] text-muted-foreground">
-                    {formatUsd(totals.usd.net)}
-                  </span>
-                )}
-              </span>
-            </div>
-          </div>
+          <PanelHeader
+            title="Cumulative performance"
+            subtitle="Cumulative net PnL · Monthly · ETH"
+          />
           {view.months.length === 0 ? (
             <div className="flex flex-1 items-center justify-center text-[13px] text-muted-foreground">
               {records.length === 0 ? 'No PnL records yet.' : 'No complete checks yet.'}
@@ -297,7 +345,7 @@ export function PnlLifetimePage() {
               <AreaChart
                 data={series}
                 config={{
-                  level: { label: 'Net PnL', color: 'green' },
+                  level: { label: 'Net PnL', color: 'cyan' },
                 }}
                 bloom="aura"
                 margins={{ left: 56, right: 44 }}
@@ -344,33 +392,38 @@ export function PnlLifetimePage() {
       </div>
 
       <Card className="flex-1 gap-0 overflow-hidden py-0">
-        <div className="flex h-12 items-center justify-end gap-2.5 border-b px-4">
-          <div className="relative w-60">
-            <Search
-              aria-hidden
-              className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
-            />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search collection…"
-              aria-label="Search collection"
-              className="pl-8"
-            />
-          </div>
-          <Select value={sort} onValueChange={setSort}>
-            <SelectTrigger aria-label="Sort collections" className="w-[158px] px-3">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper" sideOffset={4}>
-              {sortOptions.map((option) => (
-                <SelectItem key={option} value={option}>
-                  {option}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <PanelHeader
+          title="Collections"
+          actions={
+            <div className="flex shrink-0 items-center gap-2">
+              <div className="relative w-60">
+                <Search
+                  aria-hidden
+                  className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
+                />
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search collection…"
+                  aria-label="Search collection"
+                  className="pl-8"
+                />
+              </div>
+              <Select value={sort} onValueChange={setSort}>
+                <SelectTrigger aria-label="Sort collections" className="w-[158px] px-3">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" sideOffset={4}>
+                  {sortOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          }
+        />
 
         {error ? (
           <p className="px-4 pb-2 text-xs text-muted-foreground">{error}</p>
@@ -387,25 +440,13 @@ export function PnlLifetimePage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-                Collection
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[146px] px-3 text-xs font-medium">
-                Net PnL (ETH)
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[130px] px-3 text-xs font-medium">
-                Realized (ETH)
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[130px] px-3 text-xs font-medium">
-                Unrealized (ETH)
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[136px] px-3 text-xs font-medium">
-                USD Value
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[109px] px-3 text-xs font-medium">
-                Last check
-              </TableHead>
-              <TableHead className="text-muted-foreground w-10 px-3 text-xs font-medium" />
+              <TableHead>Collection</TableHead>
+              <TableHead className="w-[146px]">Net PnL (ETH)</TableHead>
+              <TableHead className="w-[130px]">Realized (ETH)</TableHead>
+              <TableHead className="w-[130px]">Unrealized (ETH)</TableHead>
+              <TableHead className="w-[136px]">USD Value</TableHead>
+              <TableHead className="w-[109px]">Last check</TableHead>
+              <TableHead className="w-10" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -425,7 +466,10 @@ export function PnlLifetimePage() {
               </TableRow>
             ) : (
               rows.map((row) => (
-                <TableRow key={row.id} className="hover:bg-transparent">
+                <TableRow
+                  key={row.id}
+                  className="velox-intent-surface hover:bg-transparent"
+                >
                   <TableCell className="px-3">
                     <div className="flex items-center gap-2.5">
                       {row.imageUrl ? (
@@ -469,19 +513,21 @@ export function PnlLifetimePage() {
                     {checkDateFormat.format(row.checkedAt)}
                   </TableCell>
                   <TableCell className="w-10 px-3">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete ${row.name} latest check`}
-                      onClick={(event) => {
-                        if (event.detail > 1) {
-                          return
-                        }
-                        remove(row.id)
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
+                    <IntentActions className="flex justify-end">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Delete ${row.name} latest check`}
+                        onClick={(event) => {
+                          if (event.detail > 1) {
+                            return
+                          }
+                          deleteRecord(row)
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </IntentActions>
                   </TableCell>
                 </TableRow>
               ))

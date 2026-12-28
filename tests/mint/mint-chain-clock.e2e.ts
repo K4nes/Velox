@@ -86,7 +86,7 @@ test('a stage the chain has closed disables Start while the desktop clock is sti
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled({
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled({
     timeout: 30_000,
   })
 })
@@ -116,7 +116,7 @@ test('a stage that has not opened on chain arms instead of minting on a fast des
   await expect(row.getByText('Scheduled', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Mint opens in')).toBeVisible({
     timeout: 10_000,
   })

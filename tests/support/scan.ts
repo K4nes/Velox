@@ -13,10 +13,10 @@ export type ScanFeature =
   | 'pnl-card'
 
 const SCAN_BUTTON: Record<ScanFeature, string> = {
-  portfolio: 'Scan portfolio',
-  'bulk-sell': 'Scan held NFTs',
-  'instant-sell': 'Scan held NFTs',
-  transfer: 'Rescan',
+  portfolio: 'Check',
+  'bulk-sell': 'Check',
+  'instant-sell': 'Check',
+  transfer: 'Check',
   'pnl-card': 'Check PnL',
 }
 

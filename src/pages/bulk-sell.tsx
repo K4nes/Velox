@@ -1,20 +1,16 @@
 import { Scan } from 'lucide-react'
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 
-import {
-  COLLECTION_FIELD_LABEL,
-  COLLECTION_FIELD_PLACEHOLDER,
-} from '@/components/collection-field'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
-import { WalletSelect } from '@/components/wallet-select'
+import { CollectionScanBar } from '@/components/collection-scan-bar'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useBulkSellScan } from '@/hooks/scan/use-bulk-sell-scan'
 import { useCancelRun } from '@/hooks/run/use-cancel-run'
 import { useListingRun } from '@/hooks/run/use-listing-run'
 import { useWalletGroups } from '@/hooks/data/use-wallets'
 import { usePageStore } from '@/hooks/use-page-store'
+import { usePortfolioHandoff } from '@/hooks/use-portfolio-handoff'
+import type { PortfolioActionHandoff } from '@/lib/navigation/handoff'
+import { ActiveListings, CancelRail } from '@/pages/bulk-sell/cancel-rail'
 import { Inventory } from '@/pages/bulk-sell/inventory'
 import { ListingRail } from '@/pages/bulk-sell/listing-rail'
 import { bulkSellCancelStore, bulkSellStore } from '@/pages/bulk-sell/store'
@@ -46,6 +42,35 @@ export function BulkSellPage() {
   })
   const { groups } = useWalletGroups()
 
+  // Tokens the portfolio named before this route's scan produced the rows they
+  // refer to. The selection lands once the scan settles, or is dropped when no
+  // row matches.
+  usePortfolioHandoff({
+    busy: scan.running || run.running || cancel.running,
+    onReceive: useCallback((received: PortfolioActionHandoff) => {
+      bulkSellStore.set({
+        tab: 'create',
+        url: received.collectionInput,
+        walletIds: received.walletIds,
+        tokens: [],
+        state: { status: 'idle' },
+        selectedKeys: [],
+      })
+    }, []),
+    selectionReady: scan.state.status === 'ready',
+    onApplySelection: useCallback(
+      (keys: string[]) => {
+        const selectable = new Set(
+          scan.rows
+            .filter((row) => Math.floor(row.quantity) >= 1)
+            .map((row) => row.key)
+        )
+        scan.selectKeys(keys.filter((key) => selectable.has(key)))
+      },
+      [scan]
+    ),
+  })
+
   function check() {
     run.reset()
     void scan.scan()
@@ -57,101 +82,111 @@ export function BulkSellPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-6 lg:h-[calc(100svh-3rem)] lg:flex-none lg:min-h-0 lg:overflow-hidden">
-      <Card className="gap-3 p-4 lg:flex-row lg:items-end">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="collection-url" className="text-xs font-medium">
-            {COLLECTION_FIELD_LABEL}
-          </label>
-          <Input
-            id="collection-url"
-            value={scan.url}
-            onChange={(event) => scan.changeUrl(event.target.value)}
-            placeholder={COLLECTION_FIELD_PLACEHOLDER}
-            disabled={scan.running || run.running || cancel.running}
-          />
-        </div>
+      <Tabs
+        value={fields.tab}
+        onValueChange={(next) =>
+          changeTab(next === 'cancel' ? 'cancel' : 'create')
+        }
+        className="flex min-h-0 flex-1 flex-col gap-4"
+      >
+        <TabsList className="grid h-9 w-full shrink-0 grid-cols-2 self-start sm:w-[320px]">
+          <TabsTrigger value="create" className="focus-visible:ring-[1px]">
+            Create listings
+          </TabsTrigger>
+          <TabsTrigger value="cancel" className="focus-visible:ring-[1px]">
+            Cancel listings
+          </TabsTrigger>
+        </TabsList>
 
-        <div
-          className="flex flex-col gap-1.5 lg:w-[280px]"
-          role="group"
-          aria-labelledby="bulk-wallet-label"
-        >
-          <span id="bulk-wallet-label" className="text-xs font-medium">
-            Wallet
-          </span>
-          <WalletSelect
-            groups={groups}
-            selected={scan.selectedWallets}
-            onSelectedChange={scan.changeWallets}
-            disabled={scan.running || run.running || cancel.running}
-            aria-labelledby="bulk-wallet-label"
-            className="w-full"
-          />
-        </div>
-
-        <Button
-          className="shrink-0"
-          onClick={check}
-          disabled={!scan.canScan || run.running || cancel.running}
-        >
-          {scan.running ? <Spinner data-icon="inline-start" /> : <Scan />}
-          Scan held NFTs
-        </Button>
-      </Card>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
-        <Inventory
-          state={scan.state}
-          rows={scan.rows}
-          totalRows={scan.totalRows}
-          query={scan.query}
-          onQueryChange={scan.setQuery}
-          selectedKeys={scan.selectedKeys}
-          tokenStates={run.tokenStates}
-          running={run.running}
-          onToggleToken={scan.toggleToken}
-          onToggleAll={scan.toggleAll}
+        <CollectionScanBar
+          inputId="collection-url"
+          url={scan.url}
+          onUrlChange={scan.changeUrl}
+          urlDisabled={scan.running || run.running || cancel.running}
+          groups={groups}
+          selectedWallets={scan.selectedWallets}
+          onWalletsChange={scan.changeWallets}
+          walletsDisabled={scan.running || run.running || cancel.running}
+          walletLabelId="bulk-wallet-label"
+          actionIcon={<Scan />}
+          actionDisabled={!scan.canScan || run.running || cancel.running}
+          busy={scan.running}
+          onAction={check}
         />
 
-        <ListingRail
-          tab={fields.tab}
-          onTabChange={changeTab}
-          create={{
-            price: run.price,
-            onPriceChange: run.setPrice,
-            durationDays: run.durationDays,
-            onDurationChange: run.setDuration,
-            itemCount: scan.selection.length,
-            symbol: scan.collection?.listingCurrency.symbol ?? 'ETH',
-            decimals: scan.collection?.listingCurrency.decimals ?? 18,
-            estimatedTotals: run.estimatedTotals,
-            summary: run.summary,
-            error: run.error,
-            blockedReason: run.blockedReason,
-            running: run.running,
-            onCreate: () => void run.start(),
-          }}
-          cancel={{
-            read: cancel.read,
-            listings: cancel.listings,
-            selectedKeys: cancel.selectedKeys,
-            pending: cancel.pending,
-            steps: cancel.steps,
-            summary: cancel.summary,
-            error: cancel.error,
-            running: cancel.running,
-            currency: scan.collection?.listingCurrency ?? {
-              address: '',
-              symbol: 'ETH',
-              decimals: 18,
-            },
-            onCancel: () => void cancel.cancel(),
-            onRetry: () => void cancel.reload(),
-            onToggleOrder: cancel.toggleOrder,
-            onToggleAll: cancel.toggleAll,
-          }}
-        />
-      </div>
+        <TabsContent value="create" className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+            <Inventory
+              state={scan.state}
+              rows={scan.rows}
+              totalRows={scan.totalRows}
+              query={scan.query}
+              onQueryChange={scan.setQuery}
+              selectedKeys={scan.selectedKeys}
+              tokenStates={run.tokenStates}
+              running={run.running}
+              onToggleToken={scan.toggleToken}
+              onToggleAll={scan.toggleAll}
+              onRetry={() => void run.start()}
+              canRetry={!run.running && run.blockedReason === null}
+            />
+
+            <ListingRail
+              price={run.price}
+              onPriceChange={run.setPrice}
+              durationDays={run.durationDays}
+              onDurationChange={run.setDuration}
+              itemCount={scan.selection.length}
+              symbol={scan.collection?.listingCurrency.symbol ?? 'ETH'}
+              decimals={scan.collection?.listingCurrency.decimals ?? 18}
+              estimatedTotals={run.estimatedTotals}
+              summary={run.summary}
+              error={run.error}
+              blockedReason={run.blockedReason}
+              running={run.running}
+              onCreate={() => void run.start()}
+            />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="cancel" className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+            <ActiveListings
+              read={cancel.read}
+              listings={cancel.listings}
+              selectedKeys={cancel.selectedKeys}
+              steps={cancel.steps}
+              running={cancel.running}
+              currency={
+                scan.collection?.listingCurrency ?? {
+                  address: '',
+                  symbol: 'ETH',
+                  decimals: 18,
+                }
+              }
+              onToggleOrder={cancel.toggleOrder}
+              onToggleAll={cancel.toggleAll}
+              onRetry={() => void cancel.reload()}
+            />
+
+            <CancelRail
+              read={cancel.read}
+              pending={cancel.pending}
+              summary={cancel.summary}
+              error={cancel.error}
+              running={cancel.running}
+              currency={
+                scan.collection?.listingCurrency ?? {
+                  address: '',
+                  symbol: 'ETH',
+                  decimals: 18,
+                }
+              }
+              onCancel={() => void cancel.cancel()}
+            />
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

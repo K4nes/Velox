@@ -38,7 +38,7 @@ export type DropState = {
   live: boolean
   /** The first stage that starts after `now`, or null. */
   future: DropStage | null
-  /** Every stage, sorted by start time: that is the order the `Mint Stage` list shows. */
+  /** Every stage, sorted by start time: that is the order the `Stage` list shows. */
   stages: DropStage[]
   /** The test machine's clock when the drop was read. */
   now: number
@@ -760,7 +760,7 @@ export async function summaryLines(browser: Browser): Promise<string[]> {
 }
 
 /**
- * Picks `stage` in the `Mint Stage` list. The options carry the drop's labels,
+ * Picks `stage` in the `Stage` list. The options carry the drop's labels,
  * which can be blank on OpenSea, so an empty label falls back to the index in
  * the start-time-sorted list.
  */
@@ -775,7 +775,7 @@ export async function selectMintStage(
       entry.start_time === stage.start_time && (entry.label ?? '') === label,
   )
 
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   if (label !== '') {
     await screen.getByRole('option', { name: label }).click()
   } else {

@@ -104,7 +104,7 @@ test('an approval for an unknown operator is refused before any send', async ({
 
   await screen.getByRole('checkbox', { name: 'Select token #1' }).check()
   await screen.getByLabel('Price per item · ETH').fill('0.01')
-  const create = screen.getByRole('button', { name: 'Create listings' })
+  const create = screen.getByRole('button', { name: 'List 1 NFT' })
   await expect(create).toBeEnabled()
   await create.click()
 

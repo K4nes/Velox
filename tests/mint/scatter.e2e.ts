@@ -46,7 +46,7 @@ async function openExecutionLog(screen: Screen, walletAddress: string) {
   await screen
     .getByRole('button', { name: `Show execution log for ${walletAddress}` })
     .click()
-  const log = screen.getByRole('dialog')
+  const log = screen.getByRole('dialog', { name: `Execution log for ${walletAddress}` })
   await expect(log.getByText('Execution log')).toBeVisible()
   return log
 }
@@ -295,9 +295,9 @@ test('a Scatter collection fills the picker and prices each list in its own curr
   })
 
   // The picker defaults to the live list and names it as the list is named.
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('Friends Discount')
+  await expect(screen.getByLabel('Stage')).toHaveText('Friends Discount')
   // The no-limit sentinel is not a quantity: the row names the absence.
-  await expect(row.getByRole('cell').nth(2)).toHaveText('No cap')
+  await expect(row.getByRole('cell').nth(1)).toHaveText('No cap')
   await expect(screen.getByText('9007199254740991')).toHaveCount(0)
   // The no-limit sentinel reads as no cap and never pre-fills the field.
   await expect(screen.getByText('No stated cap')).toBeVisible()
@@ -309,18 +309,18 @@ test('a Scatter collection fills the picker and prices each list in its own curr
   await expect(screen.getByText(/2106/)).toHaveCount(0)
 
   // Every list is offered under its own name, and the price follows the selection.
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await expect(
     screen.getByRole('option', { name: 'Friends Discount' }),
   ).toBeVisible()
   await screen.getByRole('option', { name: 'Public' }).click()
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('Public')
+  await expect(screen.getByLabel('Stage')).toHaveText('Public')
   await expect(screen.getByText('0.0100 ETH').first()).toBeVisible()
   // 0.01 per unit × 5 units over one wallet.
   await expect(screen.getByText('0.0500 ETH')).toBeVisible()
   await expect(screen.getByLabel('Quantity')).toHaveValue('5')
   await expect(
-    screen.getByText('Up to 5 per wallet, 5 NFTs per unit')
+    screen.getByText('Max 5 per wallet, 5 NFTs per unit')
   ).toBeVisible()
 
   expect(calls.collections).toEqual([SLUG])
@@ -417,13 +417,13 @@ test('a Scatter price follows the next stage, and a future list is not probed', 
 
   // No stage is selected, so the picker shows its placeholder and the price comes
   // from the next stage. It must still use that stage's currency and decimals.
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('Select a stage')
+  await expect(screen.getByLabel('Stage')).toHaveText('Select a stage')
   await expect(screen.getByText('0.5000 USDC').first()).toBeVisible()
   await expect(screen.getByText('0 USDC')).toBeVisible()
   await expect(screen.getByText('0.0000 ETH')).toHaveCount(0)
 
   // Selecting the future list still issues no build, and the row stays Scheduled.
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Future' }).click()
   await expect(row.getByText('Scheduled', { exact: true })).toBeVisible()
   expect(calls.mintBodies).toHaveLength(0)
@@ -511,13 +511,13 @@ test('the URL token reaches the mint request body', async ({
     `https://scatter.art/c/${SLUG}/12`
   )
 
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('Public', {
+  await expect(screen.getByLabel('Stage')).toHaveText('Public', {
     timeout: 60_000,
   })
   // Check already asked for one free build against this token.
   const probed = calls.mintBodies.length
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Confirmed', { exact: true })).toHaveCount(1, {
     timeout: 60_000,
   })
@@ -570,7 +570,7 @@ test('a collection on a chain Velox cannot sign for is refused by name before an
     browser.locator('[data-sonner-toast]').filter({ hasText: 'Polygon' }),
   ).toBeVisible({ timeout: 60_000 })
   expect(calls.lists).toHaveLength(0)
-  await expect(screen.getByLabel('Mint Stage')).toHaveText(
+  await expect(screen.getByLabel('Stage')).toHaveText(
     'Check a collection first',
   )
 })
@@ -620,7 +620,7 @@ test('an ERC-721 Scatter list mints across the selected wallets and every row re
   const probed = calls.mintBodies.length
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
 
   await expect(screen.getByText('Confirmed', { exact: true })).toHaveCount(2, {
     timeout: 60_000,
@@ -693,7 +693,7 @@ test('a typed Scatter token ID mints the edition named in the request body', asy
   const probed = calls.mintBodies.length
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
 
   await expect(screen.getByText('Confirmed', { exact: true })).toHaveCount(1, {
     timeout: 60_000,
@@ -767,12 +767,12 @@ test('a token change keeps the stage the operator picked', async ({
   })
 
   // Alpha is the live default; the operator picks the other list.
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Beta' }).click()
   await screen.getByLabel('Token ID').fill('13')
   await screen.getByRole('button', { name: 'Check' }).click()
 
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('Beta', {
+  await expect(screen.getByLabel('Stage')).toHaveText('Beta', {
     timeout: 60_000,
   })
 })
@@ -801,7 +801,7 @@ test('a confirmed landing keeps its hash after a token change', async ({
   await expect(row).toContainText('Eligible')
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Confirmed', { exact: true })).toHaveCount(1, {
     timeout: 60_000,
   })
@@ -842,7 +842,7 @@ test('a reverted send does not retire the wallet for the new token', async ({
   await expect(row).toContainText('Eligible')
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -911,7 +911,7 @@ test('an ERC-20 priced Scatter list marks the row eligible after reading balance
   })
 
   // The build names the token and the wallet covers both reads, so Start is offered.
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
   // Check sends nothing; the only chain traffic is the two view reads.
   expect(allowanceReads(rpc.calls)).toHaveLength(2)
   expect(rpc.events.filter((event) => event.kind === 'send')).toHaveLength(0)
@@ -997,7 +997,7 @@ test('a build allowance answer marks that row Needs approval and logs what it ne
   // One build per wallet was read, so the verdict stays on the row that caused it.
   expect(calls.mintBodies).toHaveLength(3)
   // The approval is the run's job, so the verdict alone no longer refuses the start.
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
   expect(rpc.events.filter((event) => event.kind === 'send')).toHaveLength(0)
 })
 
@@ -1052,7 +1052,7 @@ test('a wallet short of the token is Blocked and names the shortfall', async ({
   await expect(log).toContainText('15 Basecat')
   await browser.keyboard.press('Escape')
 
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
   expect(rpc.events).toHaveLength(0)
 })
 
@@ -1086,7 +1086,7 @@ test('an allowance whose token cannot be resolved blocks without a chain read', 
   })
   // An unreadable requirement is a task block, so nothing is read from the chain.
   expect(allowanceReads(rpc.calls)).toHaveLength(0)
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
   expect(rpc.events).toHaveLength(0)
 })
 
@@ -1111,7 +1111,7 @@ test('a covering allowance sends only the mint', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1157,7 +1157,7 @@ test('a stale allowance is re-read at run time before the mint is sent', async (
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1204,7 +1204,7 @@ test('a pinned gas limit applies to the approval and the mint', async ({
   await screen.getByLabel('Gas Limit').fill('300000')
   await screen.getByLabel('Max Fee (Gwei)').fill('1')
   await screen.getByLabel('Priority Fee (Gwei)').fill('0.1')
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1236,7 +1236,7 @@ test('a short allowance approves the exact amount and then mints', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1303,7 +1303,7 @@ test('a run-time short balance fails the row before any transaction', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1363,7 +1363,7 @@ test('a short balance on the second token fails before any approval is sent', as
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1417,7 +1417,7 @@ test('a failed allowance read fails the row before any transaction', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1448,7 +1448,7 @@ test('a reverted approval stops the mint', async ({ app, browser, screen }) => {
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1487,7 +1487,7 @@ test('a mint revert after an approval keeps both hashes', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1532,7 +1532,7 @@ test('a re-check keeps the approval hash of the failed run', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1587,7 +1587,7 @@ test('two allowance entries approve in sequence, then the mint', async ({
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1623,7 +1623,7 @@ test('an abort after the approval is broadcast logs it and sends no mint', async
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Approving', { exact: true })).toBeVisible({
     timeout: 30_000,
   })
@@ -1672,7 +1672,7 @@ test('a stop before anything is sent fails the row and leaves no run status', as
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   // The row marks the run before the held build resolves, so the stop lands mid-build
   // rather than before the run reached the batch.
   await expect(row.getByText('Minting', { exact: true })).toBeVisible({
@@ -1712,10 +1712,10 @@ test('a Needs approval row starts and reaches Confirmed', async ({
   })
 
   // The approval is the run's job, so the verdict no longer refuses the start.
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1755,7 +1755,7 @@ test('a native list reads neither balance nor allowance', async ({
   expect(rpc.events.filter((event) => event.kind === 'send')).toHaveLength(0)
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -1875,7 +1875,7 @@ test('a quantity above the checked quantity disables Start until Check runs agai
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  const start = screen.getByRole('button', { name: 'Start Mint' })
+  const start = screen.getByRole('button', { name: 'Start mint' })
   await expect(start).toBeEnabled()
 
   // The check priced quantity 1, so a larger task quantity is no longer covered.
@@ -1893,7 +1893,7 @@ test('a quantity above the checked quantity disables Start until Check runs agai
   await expect(log).toContainText('short by 10 Basecat')
   await browser.keyboard.press('Escape')
 
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
   expect(rpc.events.filter((event) => event.kind === 'send')).toHaveLength(0)
 })
 
@@ -1947,7 +1947,7 @@ test('a failed allowance read marks the row Failed and refuses Start', async ({
   await browser.keyboard.press('Escape')
 
   // The token position is unknown, so neither Start nor arming may proceed.
-  const start = screen.getByRole('button', { name: 'Start Mint' })
+  const start = screen.getByRole('button', { name: 'Start mint' })
   await expect(start).toBeDisabled()
   await expect(start).toHaveAttribute('title', /could not be checked/)
   expect(rpc.events.filter((event) => event.kind === 'send')).toHaveLength(0)
@@ -2087,17 +2087,17 @@ test('a Needs approval row keeps arming enabled on an open list the provider did
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
 
   // The second list is open by its own window but is not the provider's active list,
   // so the same button arms instead of starting. The run grants the allowance, so the
   // verdict does not take the arm away.
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Second' }).click()
   await expect(row.getByText('Needs approval', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
   await expect(screen.getByText('Mint opens in')).toHaveCount(0)
   expect(rpc.events.filter((event) => event.kind === 'send')).toHaveLength(0)
 })
@@ -2135,7 +2135,7 @@ test('a missing token ID refusal blocks the row with the provider wording', asyn
   const log = await openExecutionLog(screen, wallet.address)
   await expect(log).toContainText(callMessage)
   await browser.keyboard.press('Escape')
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
 
   expect(calls.mintBodies).toHaveLength(1)
   expect(calls.mintBodies[0]?.lists).toEqual([{ id: 'public', quantity: 1 }])
@@ -2172,11 +2172,11 @@ test('any other build refusal marks the row failed with its message', async ({
   await expect(log).toContainText(message)
   await browser.keyboard.press('Escape')
   // A failed build refuses the batch and the start until a new Check answers it.
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
   expect(rpc.events).toHaveLength(0)
 })
 
-test('changing the Mint Stage clears the verdict and probes the new list', async ({
+test('changing the Stage clears the verdict and probes the new list', async ({
   app,
   browser,
   screen,
@@ -2244,30 +2244,30 @@ test('changing the Mint Stage clears the verdict and probes the new list', async
   })
   expect(calls.mintBodies).toHaveLength(1)
   expect(calls.mintBodies[0]?.lists).toEqual([{ id: 'first', quantity: 1 }])
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
 
   // A new list clears the old verdict and gets its own probe. Start waits for the
   // verdict instead of re-opening on the stale rows.
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Second' }).click()
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
   await expect(row.getByText('Needs approval', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
   expect(calls.mintBodies).toHaveLength(2)
   expect(calls.mintBodies[1]?.lists).toEqual([{ id: 'second', quantity: 1 }])
   // The verdict landed, and the run grants the allowance, so Start opens again.
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
 
   // Back to the first list: the second list's verdict must not stick.
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'First' }).click()
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
   expect(calls.mintBodies).toHaveLength(3)
   expect(calls.mintBodies[2]?.lists).toEqual([{ id: 'first', quantity: 1 }])
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
   expect(rpc.events).toHaveLength(0)
 })
 
@@ -2296,8 +2296,8 @@ test('a successful build lifts a failed list read', async ({
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(row.getByRole('cell').nth(2)).toHaveText('No cap')
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(row.getByRole('cell').nth(1)).toHaveText('No cap')
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
   await expect(
     screen.getByRole('button', {
       name: `Show execution log for ${wallet.address}`,
@@ -2350,18 +2350,18 @@ test('a stage change during Check wins and releases the probe hold', async ({
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('First')
+  await expect(screen.getByLabel('Stage')).toHaveText('First')
 
   // Re-check, then move the picker before the second probe settles.
   await screen.getByRole('button', { name: 'Check' }).click()
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Second' }).click()
 
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByLabel('Mint Stage')).toHaveText('Second')
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByLabel('Stage')).toHaveText('Second')
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
   expect(calls.mintBodies.at(-1)?.lists).toEqual([{ id: 'second', quantity: 1 }])
 })
 

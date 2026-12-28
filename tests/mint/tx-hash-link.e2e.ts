@@ -35,7 +35,7 @@ test('a confirmed mint keeps its hash as an explorer link', async ({
   )
   await waitForEligible(screen, 1)
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
 
   const row = screen.getByRole('row').filter({ hasText: wallet.address })
   await expect(row).toContainText('Confirmed', { timeout: 60_000 })

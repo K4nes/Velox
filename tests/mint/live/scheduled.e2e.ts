@@ -78,7 +78,7 @@ test(
     await selectMintStage(screen, drop.stages, stage)
     await screen.getByLabel('Quantity').fill('1')
     await pinMintGas(screen)
-    await screen.getByRole('button', 'Start Mint').click()
+    await screen.getByRole('button', 'Start mint').click()
 
     // A stage that opened while the form was being filled mints at once; only
     // the armed panel proves the arm-and-wait path.

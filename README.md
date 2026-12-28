@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="package.json"><img src="https://img.shields.io/badge/version-0.4.6-0f172a" alt="Version 0.4.6" /></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/version-0.4.7-0f172a" alt="Version 0.4.7" /></a>
   <a href="package.json"><img src="https://img.shields.io/badge/React_19_+_Tauri_2-2563eb" alt="React 19 + Tauri 2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a" alt="License: MIT" /></a>
 </p>

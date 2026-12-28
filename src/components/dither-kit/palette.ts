@@ -7,6 +7,7 @@ export type DitherColor =
   | "pink"
   | "orange"
   | "red"
+  | "cyan"
   | "grey"
 
 export type Seed = { fill: Rgb; line: Rgb; star: Rgb }
@@ -27,6 +28,7 @@ export const PALETTE: Record<DitherColor, Seed> = {
     star: [255, 220, 175],
   },
   red: { fill: [240, 70, 70], line: [255, 150, 140], star: [255, 195, 185] },
+  cyan: { fill: [34, 211, 238], line: [165, 243, 252], star: [207, 250, 254] },
   // No-data: a muted grey so empty metrics read as "nothing here".
   grey: { fill: [92, 92, 100], line: [140, 140, 150], star: [165, 165, 175] },
 }

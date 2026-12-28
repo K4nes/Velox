@@ -26,6 +26,7 @@ import {
   offerMatchFulfillmentFixture,
 } from '../support/fixtures/offers'
 import type { CollectionOfferFixture } from '../support/fixtures/offers'
+import { holdButton } from '../support/hold'
 import {
   guardOpenSeaHost,
   mockCollection,
@@ -161,7 +162,10 @@ test('matchAdvancedOrders approves and fills a WETH offer through a non-zero con
   await screen
     .getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
     .check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(screen.getByText(/^1 of 1 sold · 0\.09 WETH$/)).toBeVisible()
   expect(bodies).toHaveLength(1)
@@ -347,7 +351,10 @@ test('matchAdvancedOrders accepts the seller counter-order first', async ({
   await screen
     .getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
     .check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(screen.getByText(/^1 of 1 sold · 0\.09 ETH$/)).toBeVisible()
   const soldRow = screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ })
@@ -467,7 +474,10 @@ test('a fulfillment calldata suffix stays appended to the signed transaction', a
   await screen
     .getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
     .check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(screen.getByText(/^1 of 1 sold · 0\.1 ETH$/)).toBeVisible()
   expect(bodies).toHaveLength(1)
@@ -565,7 +575,10 @@ test('a fulfillment response that sends value is refused before signing', async 
   await screen
     .getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
     .check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(
     browser.locator('span[title*="Offer fulfillment must not send value"]')
@@ -663,7 +676,10 @@ test('an offer that expires while its fulfillment is in flight is refused', asyn
   await screen
     .getByRole('checkbox', { name: `Select token #${TOKEN_ID}` })
     .check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(
     browser.locator(

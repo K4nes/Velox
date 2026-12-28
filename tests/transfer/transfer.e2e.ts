@@ -74,14 +74,16 @@ test('a pasted destination arms the transfer', async ({
   })
 
   await expect(
-    screen.getByRole('button', { name: 'Select NFTs to transfer' })
+    screen.getByRole('button', { name: 'Hold to transfer' })
   ).toBeDisabled()
 
   const token = screen.getByRole('checkbox', { name: 'Select token #1' })
   await expect(token).toBeEnabled()
   await token.check()
 
-  const button = screen.getByRole('button', { name: 'Transfer 1 NFT' })
+  const button = screen.getByRole('button', {
+    name: 'Hold to transfer 1 NFT',
+  })
   await expect(button).toBeDisabled()
 
   await screen.getByLabel('Or paste an address').fill(DESTINATION)
@@ -191,7 +193,7 @@ test('page state survives a round trip through another page', async ({
   await expect(screen.getByLabel('Or paste an address')).toHaveValue(DESTINATION)
   await expect(screen.getByText('Sends to 0x0000…0001')).toBeVisible()
   await expect(
-    screen.getByRole('button', { name: 'Transfer 1 NFT' }),
+    screen.getByRole('button', { name: 'Hold to transfer 1 NFT' }),
   ).toBeEnabled()
 
   expect(rpc.count('eth_sendRawTransaction')).toBe(0)
@@ -245,7 +247,7 @@ test('a Scatter collection URL is refused without a provider request', async ({
     .getByLabel(READ_COLLECTION_LABEL, { exact: true })
     .fill(`https://scatter.art/c/${SCATTER_SLUG}/42`)
   await expect(screen.getByText(SCATTER_REFUSAL)).toHaveCount(0)
-  await screen.getByRole('button', { name: 'Rescan' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect(refusal).toBeVisible()
 
   expect(collection.count).toBe(0)

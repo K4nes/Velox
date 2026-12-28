@@ -1,6 +1,7 @@
-import { Layers } from 'lucide-react'
+import { AlertTriangle, Layers } from 'lucide-react'
 
 import { EmptyState } from '@/components/empty-state'
+import { PanelHeader } from '@/components/panel-header'
 import { RunStatusCell } from '@/components/run-status-cell'
 import { TxHashLink } from '@/components/tx-hash-link'
 import { Badge } from '@/components/ui/badge'
@@ -16,13 +17,27 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { shortAddress } from '@/lib/core/format'
-import { amountFor, formatSwapAmount, parseFixedAmount } from '@/lib/swap/swap-spec'
+import {
+  amountFor,
+  formatSwapAmount,
+  parseFixedAmount,
+} from '@/lib/swap/swap-spec'
 import type { SwapAmounts } from '@/lib/swap/swap-spec'
 import { SWAP_WALLET_TONE, swapWalletLabel } from '@/lib/swap/swap-run'
 import type { SwapWalletState } from '@/lib/swap/swap-run'
 import type { SwapBatch } from '@/lib/swap/swap-batch'
 
-function StatusCell({ state }: { state: SwapWalletState | undefined }) {
+function StatusCell({
+  state,
+  canRetry,
+  disabled,
+  onRetry,
+}: {
+  state: SwapWalletState | undefined
+  canRetry: boolean
+  disabled: boolean
+  onRetry: () => void
+}) {
   if (!state) {
     return <span className="text-muted-foreground text-xs">—</span>
   }
@@ -46,13 +61,28 @@ function StatusCell({ state }: { state: SwapWalletState | undefined }) {
             : null
 
   return (
-    <RunStatusCell
-      tone={SWAP_WALLET_TONE[state.status]}
-      label={swapWalletLabel(state)}
-      live={live}
-      note={tx ? <TxHashLink chain={tx.chain} txHash={tx.hash} /> : undefined}
-      error={detail || undefined}
-    />
+    <div className="flex items-center gap-2">
+      <RunStatusCell
+        tone={SWAP_WALLET_TONE[state.status]}
+        label={swapWalletLabel(state)}
+        live={live}
+        note={tx ? <TxHashLink chain={tx.chain} txHash={tx.hash} /> : undefined}
+        error={detail || undefined}
+        className="min-w-0"
+      />
+      {state.status === 'failed' ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          onClick={onRetry}
+          disabled={disabled || !canRetry}
+        >
+          Approve &amp; retry
+        </Button>
+      ) : null}
+    </div>
   )
 }
 
@@ -62,6 +92,10 @@ export function SwapWallets({
   states,
   pending,
   disabled,
+  duplicateCount,
+  canRetry,
+  onRemoveDuplicates,
+  onRetry,
   onAmountChange,
   onMaxAmount,
 }: {
@@ -70,6 +104,10 @@ export function SwapWallets({
   states: Map<string, SwapWalletState>
   pending: boolean
   disabled: boolean
+  duplicateCount: number
+  canRetry: boolean
+  onRemoveDuplicates: () => void
+  onRetry: () => void
   onAmountChange: (walletId: string, text: string) => void
   onMaxAmount: (walletId: string) => void
 }) {
@@ -80,31 +118,47 @@ export function SwapWallets({
 
   return (
     <Card className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-[13px] font-semibold">Wallets</h2>
+      <PanelHeader
+        title="Wallets"
+        badge={
           <Badge variant="secondary">
             {count} {count === 1 ? 'wallet' : 'wallets'}
           </Badge>
+        }
+      />
+
+      {duplicateCount > 0 ? (
+        <div
+          role="status"
+          className="text-warning flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-xs"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertTriangle aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">
+              {`${duplicateCount} wallets share one address. Keep one record per address to quote the batch.`}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="shrink-0"
+            onClick={onRemoveDuplicates}
+            disabled={disabled}
+          >
+            Remove duplicates
+          </Button>
         </div>
-      </div>
+      ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         <Table aria-label="Swap wallets">
           <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted">
             <TableRow>
-              <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-                Wallet
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[160px] px-3 text-xs font-medium">
-                Balance
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[200px] px-3 text-xs font-medium">
-                Amount
-              </TableHead>
-              <TableHead className="text-muted-foreground w-[240px] px-3 text-xs font-medium">
-                Status
-              </TableHead>
+              <TableHead>Wallet</TableHead>
+              <TableHead className="w-[160px]">Balance</TableHead>
+              <TableHead className="w-[200px]">Amount</TableHead>
+              <TableHead className="w-[300px]">Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -135,8 +189,8 @@ export function SwapWallets({
                       : null
 
               return (
-                <TableRow key={job.walletId} className="h-14">
-                  <TableCell className="px-3 py-2">
+                <TableRow key={job.walletId} className="h-[52px]">
+                  <TableCell className="px-3 py-1.5">
                     <div className="flex flex-col">
                       <span className="text-[13px] font-medium">
                         {job.label}
@@ -146,12 +200,12 @@ export function SwapWallets({
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-muted-foreground px-3 py-2 text-[13px] tabular-nums">
+                  <TableCell className="text-muted-foreground px-3 py-1.5 text-[13px] tabular-nums">
                     {job.available === null
                       ? '—'
                       : `${formatSwapAmount(job.available, sellDecimals)} ${sellSymbol}`}
                   </TableCell>
-                  <TableCell className="px-3 py-2">
+                  <TableCell className="px-3 py-1.5">
                     <div className="flex flex-col gap-1">
                       <div className="flex items-center gap-1.5">
                         <Input
@@ -173,9 +227,7 @@ export function SwapWallets({
                         <Button
                           type="button"
                           size="sm"
-                          variant={
-                            draft.kind === 'max' ? 'secondary' : 'outline'
-                          }
+                          variant="outline"
                           aria-pressed={draft.kind === 'max'}
                           aria-label={`Max for ${job.label}`}
                           onClick={() => onMaxAmount(job.walletId)}
@@ -185,14 +237,22 @@ export function SwapWallets({
                         </Button>
                       </div>
                       {hint ? (
-                        <span id={hintId} className="text-destructive text-[11px]">
+                        <span
+                          id={hintId}
+                          className="text-destructive text-[11px]"
+                        >
                           {hint}
                         </span>
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="px-3 py-2">
-                    <StatusCell state={states.get(job.walletId)} />
+                  <TableCell className="px-3 py-1.5">
+                    <StatusCell
+                      state={states.get(job.walletId)}
+                      canRetry={canRetry}
+                      disabled={disabled}
+                      onRetry={onRetry}
+                    />
                   </TableCell>
                 </TableRow>
               )

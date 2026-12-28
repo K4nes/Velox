@@ -192,7 +192,7 @@ test('a listing approval is signed and the submitted order carries fees', async 
 
   await screen.getByRole('checkbox', { name: 'Select token #1' }).check()
   await screen.getByLabel('Price per item · ETH').fill(PRICE)
-  await screen.getByRole('button', { name: 'Create listings' }).click()
+  await screen.getByRole('button', { name: 'List 1 NFT' }).click()
 
   const row = screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ })
   await expect(row).toContainText('Listed')
@@ -357,7 +357,7 @@ test('a non-zero listing conduit is resolved on chain and approved', async ({
 
   await screen.getByRole('checkbox', { name: 'Select token #1' }).check()
   await screen.getByLabel('Price per item · ETH').fill(PRICE)
-  await screen.getByRole('button', { name: 'Create listings' }).click()
+  await screen.getByRole('button', { name: 'List 1 NFT' }).click()
 
   const row = screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ })
   await expect(row).toContainText('Listed')

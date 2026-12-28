@@ -26,7 +26,7 @@ async function openExecutionLog(screen: Screen, walletAddress: string) {
   await screen
     .getByRole('button', { name: `Show execution log for ${walletAddress}` })
     .click()
-  const log = screen.getByRole('dialog')
+  const log = screen.getByRole('dialog', { name: `Execution log for ${walletAddress}` })
   await expect(log.getByText('Execution log')).toBeVisible()
   return log
 }
@@ -67,7 +67,7 @@ test('a paid native Scatter mint signs its value, fees and nonce and waits out a
   })
 
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -140,10 +140,10 @@ test('Cancel disarms a scheduled Scatter mint so it sends nothing at the open', 
     timeout: 60_000,
   })
 
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Public' }).click()
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Mint opens in')).toBeVisible({
     timeout: 10_000,
   })
@@ -189,7 +189,7 @@ test('a nested Scatter refusal code blocks the row with the provider message', a
   const log = await openExecutionLog(screen, wallet.address)
   await expect(log).toContainText(message)
   await browser.keyboard.press('Escape')
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeDisabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeDisabled()
 
   expect(calls.mintBodies).toHaveLength(1)
   expect(sendsOf(rpc.events)).toHaveLength(0)
@@ -235,7 +235,7 @@ test('an eth_estimateGas failure fails the row, and a retry after Check mints', 
 
   // Fee fields are pinned, but the gas limit is left empty so the run estimates.
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -249,7 +249,7 @@ test('an eth_estimateGas failure fails the row, and a retry after Check mints', 
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -317,7 +317,7 @@ test('a live stage change before Start refuses with the stage-changed toast', as
   })
 
   stageChanged = true
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(
     browser
       .locator('[data-sonner-toast]')

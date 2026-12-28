@@ -2,6 +2,8 @@ import { Gavel, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { EmptyState } from '@/components/empty-state'
+import { HoldConfirmButton } from '@/components/motion/hold-confirm-button'
+import { PanelHeader } from '@/components/panel-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -76,6 +78,9 @@ export function SellRail({
   blockedReason,
   running,
   onAccept,
+  hoveredOfferKey,
+  onHoverOffer,
+  bookChanged,
 }: {
   offers: OffersState
   ladders: readonly OfferLadder[]
@@ -90,6 +95,9 @@ export function SellRail({
   blockedReason: string | null
   running: boolean
   onAccept: () => void
+  hoveredOfferKey: string | null
+  onHoverOffer: (offerKey: string | null) => void
+  bookChanged: boolean
 }) {
   const fetchedAtSec =
     offers.status === 'idle' ? null : (offers.book?.fetchedAtSec ?? null)
@@ -118,7 +126,7 @@ export function SellRail({
 
         <Separator />
 
-        <dl className="flex flex-col gap-3">
+        <dl className="flex flex-col gap-2">
           <SummaryRow
             label="Gross proceeds"
             value={`${formatAmount(plan.totals.grossWei, decimals)} ${symbol}`}
@@ -135,6 +143,15 @@ export function SellRail({
 
         <Separator />
 
+        <dl className="flex flex-col gap-2">
+          <SummaryRow
+            label="Net proceeds"
+            value={`${formatAmount(plan.totals.netWei, decimals)} ${symbol}`}
+          />
+        </dl>
+
+        <Separator />
+
         <dl className="grid grid-cols-3 gap-3">
           <Stat label="Selected" value={String(selectedCount)} />
           <Stat label="Covered" value={String(covered)} />
@@ -143,26 +160,40 @@ export function SellRail({
       </Card>
 
       <Card className="flex max-h-[60svh] min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0 lg:max-h-none">
-        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
-          <h2 className="truncate text-[13px] font-semibold">
-            Active OpenSea Offers
-          </h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Refresh offers"
-            onClick={onRefresh}
-            disabled={running}
-          >
-            <RefreshCw
-              className={
-                offers.status === 'loading' ? 'animate-spin' : undefined
-              }
-            />
-          </Button>
-        </div>
+        <PanelHeader
+          title="Active OpenSea Offers"
+          actions={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Reload offers"
+              onClick={onRefresh}
+              disabled={running}
+            >
+              <RefreshCw
+                className={
+                  offers.status === 'loading' ? 'animate-spin' : undefined
+                }
+              />
+            </Button>
+          }
+        />
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4">
+          {bookChanged ? (
+            <div className="flex items-center justify-between gap-2 rounded-[10px] border px-3 py-2">
+              <span className="text-xs font-medium">Offer book changed</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onRefresh}
+                disabled={running}
+              >
+                Refresh offers
+              </Button>
+            </div>
+          ) : null}
+
           {offers.status !== 'idle' && offers.book ? (
             <p className="text-muted-foreground text-[11px]">
               Last update {formatAge(offers.book.fetchedAtSec, now)}
@@ -229,10 +260,21 @@ export function SellRail({
             >
               {ladder.offers.map((offer) => {
                 const expiry = formatExpiry(offer.expiresAtSec, now)
+                const active = hoveredOfferKey === offer.id
                 return (
                   <div
                     key={offer.id}
-                    className="flex items-center justify-between gap-2 rounded-[10px] border p-2"
+                    tabIndex={0}
+                    onPointerEnter={() => onHoverOffer(offer.id)}
+                    onPointerLeave={() => onHoverOffer(null)}
+                    onFocus={() => onHoverOffer(offer.id)}
+                    onBlur={() => onHoverOffer(null)}
+                    className={cn(
+                      'flex items-center justify-between gap-2 rounded-[10px] border border-l-2 p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      active
+                        ? 'bg-accent border-l-foreground'
+                        : 'border-l-transparent'
+                    )}
                   >
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate text-[13px] font-medium tabular-nums">
@@ -240,7 +282,9 @@ export function SellRail({
                         {ladder.currency.symbol}
                       </span>
                       <span className="text-muted-foreground text-[11px]">
-                        {expiry === 'expired' ? 'expired' : `expires ${expiry}`}
+                        {expiry === 'expired'
+                          ? 'Expired offer'
+                          : `expires ${expiry}`}
                       </span>
                     </div>
                     <Badge variant="secondary">×{offer.remaining}</Badge>
@@ -291,26 +335,23 @@ export function SellRail({
             </p>
           ) : null}
 
-          <Button
-            className="h-10 w-full"
-            onClick={onAccept}
-            disabled={running || blockedReason !== null}
-          >
-            {running ? (
-              <>
+          <HoldConfirmButton
+            durationMs={1200}
+            label={
+              running
+                ? 'Accepting offers…'
+                : covered === 0
+                  ? 'Hold to accept offers'
+                  : `Hold to accept ${covered} offer${covered === 1 ? '' : 's'}`
+            }
+            icon={
+              running ? (
                 <Spinner data-icon="inline-start" />
-                Accepting offers…
-              </>
-            ) : (
-              `Accept ${covered} offer${covered === 1 ? '' : 's'}`
-            )}
-          </Button>
-
-          {!running && blockedReason !== null ? (
-            <p className="text-muted-foreground mt-2 text-xs">
-              {blockedReason}
-            </p>
-          ) : null}
+              ) : undefined
+            }
+            disabled={running || blockedReason !== null}
+            onConfirm={onAccept}
+          />
         </div>
       </Card>
     </div>

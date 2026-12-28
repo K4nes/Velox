@@ -8,6 +8,43 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-28
+
+### Added
+
+- Cross-screen operator handoffs: an Eligibility result opens Mint Tasks with the
+  collection and wallets filled, and Portfolio row actions open Bulk Sell, Instant Sell or
+  Transfer with the collection, wallets and selected tokens prefilled
+  (`src/lib/navigation/handoff.ts`). The handoff clears its history state so a reload does
+  not apply it twice.
+- Instant Sell and Transfer confirm with a 1.2s hold-to-confirm button
+  (`HoldConfirmButton`), so one stray click cannot start a batch.
+- Table row actions reveal on intent (`IntentSurface` / `IntentActions`): hover,
+  `focus-within` or the selected row shows them, and touch layouts keep them visible.
+- Swap warns when several wallet records share one address and offers `Remove duplicates`
+  to keep one record per address before quoting the batch.
+- Monthly and Lifetime PnL record deletion offers a Sonner `Undo` toast that restores the
+  removed record into IndexedDB.
+
+### Changed
+
+- The UX v2 redesign in the dark-only `b3ZgkpUXvk` zinc OKLCH palette: a cyan/teal
+  `--chart-1` to `--chart-5` ramp (`color="cyan"` in `dither-kit`), Geist Variable headings
+  (`--font-heading`), 40px `thead` rows with `px-4` cell insets, dot-free status pills and
+  radius tokens derived from `--radius`. The light theme and its toggle are gone.
+- Promoted screen patterns: the Portfolio identity bar, Lifetime PnL editorial hero,
+  Settings Data action row and page-level Bulk Sell mode toggle (`Create listings` /
+  `Cancel listings`).
+- Shared component extractions: `PanelHeader` is the one 48px card header bar (also used
+  inside `HeldInventoryHeader`), `CollectionScanBar` owns the shared scan bar and the
+  default collection field label/placeholder, `SegmentedControl` powers accessible
+  segmented groups (Mint mode, Swap slippage tolerance, PnL Card format), and
+  `usePortfolioHandoff` applies a Portfolio row-action handoff once a batch page is idle.
+- Polished Swap A2 composer (origin/sell and destination/buy grid with reverse button,
+  wallet and slippage strip) and Mint Tasks pill dock (`TaskList` card with per-task pill
+  tabs, `‹`/`›` scroll buttons on overflow and `+ New task`).
+- `Check` is an outline button on every scan bar, leaving one primary CTA per view.
+
 ## [0.4.6] - 2026-12-27
 
 ### Fixed
@@ -374,7 +411,8 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/K4nes/Velox/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/K4nes/Velox/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/K4nes/Velox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/K4nes/Velox/compare/v0.4.3...v0.4.4

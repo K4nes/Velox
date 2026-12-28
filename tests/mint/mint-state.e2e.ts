@@ -132,7 +132,7 @@ test('a stated OpenSea cap above 1000 stays a cap', async ({
   // the prefill starts there.
   await expect(screen.getByLabel('Quantity')).toHaveAttribute('max', '1001')
   await expect(screen.getByLabel('Quantity')).toHaveValue('1001')
-  await expect(screen.getByText('Up to 1001 per wallet')).toBeVisible()
+  await expect(screen.getByText('Max 1001 per wallet')).toBeVisible()
 })
 
 test('a mint run blocks another batch flow and keeps reporting across pages', async ({
@@ -180,7 +180,7 @@ test('a mint run blocks another batch flow and keeps reporting across pages', as
     })
   })
 
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row).toContainText('Minting')
 
   await mockCollection(browser, {
@@ -210,7 +210,7 @@ test('a mint run blocks another batch flow and keeps reporting across pages', as
 
   await screen.getByRole('checkbox', { name: 'Select token #1' }).click()
   await screen.getByLabel('Price per item · ETH').fill('0.01')
-  await screen.getByRole('button', { name: 'Create listings' }).click()
+  await screen.getByRole('button', { name: 'List 1 NFT' }).click()
   await expect(
     browser
       .locator('[data-sonner-toast]')

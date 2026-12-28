@@ -267,10 +267,10 @@ test(
 
     // The picker fills once the check reads the collection, and the trigger stays
     // disabled until then. Clicking first would wait out the shorter action timeout.
-    await expect(screen.getByLabel('Mint Stage')).toBeEnabled({
+    await expect(screen.getByLabel('Stage')).toBeEnabled({
       timeout: 180_000,
     })
-    await screen.getByLabel('Mint Stage').click()
+    await screen.getByLabel('Stage').click()
     await screen.getByRole('option', { name: list.name }).click()
 
     const row = screen.getByRole('row').filter({ hasText: wallet.address })
@@ -280,7 +280,7 @@ test(
     // A stage change clears the old verdict, so Start opens only after the new list's
     // probe lands. Clicking earlier would mint the list the check first selected.
     await expect(
-      screen.getByRole('button', { name: 'Start Mint' })
+      screen.getByRole('button', { name: 'Start mint' })
     ).toBeEnabled({ timeout: 120_000 })
 
     // The field prefills with the stage's cap, so a list that caps wallets above one
@@ -288,7 +288,7 @@ test(
     await screen.getByLabel('Quantity').fill('1')
 
     await pinMintGas(screen)
-    await screen.getByRole('button', { name: 'Start Mint' }).click()
+    await screen.getByRole('button', { name: 'Start mint' }).click()
     await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
       timeout: 300_000,
     })
