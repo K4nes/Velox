@@ -184,7 +184,7 @@ test('a reverted mint is retried after Check without a permanent retirement', as
 
   const row = screen.getByRole('row').filter({ hasText: wallet.address })
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -194,8 +194,8 @@ test('a reverted mint is retried after Check without a permanent retirement', as
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect
     .poll(() => sendsOf(rpc).length, { timeout: 30_000 })
     .toBe(2)
@@ -213,7 +213,7 @@ test('a repriced replacement confirms the mint with its own hash', async ({
 
   const row = screen.getByRole('row').filter({ hasText: wallet.address })
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Confirmed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -240,7 +240,7 @@ test('a cancelled replacement fails the row and releases the stage', async ({
 
   const row = screen.getByRole('row').filter({ hasText: wallet.address })
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
@@ -250,5 +250,5 @@ test('a cancelled replacement fails the row and releases the stage', async ({
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
 })

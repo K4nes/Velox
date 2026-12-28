@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web'
 import { expect } from 'e2e'
-import { testRpc, mintWallets, walletFolder } from '../support/data'
+import { generatePrivateKey } from 'viem/accounts'
+import { testRpc, mintWallets, walletFolder, walletRow } from '../support/data'
 import { mockRpc, word } from '../support/rpc'
 import { seedVelox } from '../support/seed'
 
@@ -156,11 +157,7 @@ test('page state survives a round trip through another page', async ({
   })
   await destination.click()
   await screen.getByRole('option', { name: 'Base' }).click()
-  const slippage = screen.getByRole('combobox', {
-    name: 'Slippage tolerance',
-  })
-  await slippage.click()
-  await screen.getByRole('option', { name: '1%' }).click()
+  await screen.getByRole('button', { name: '1%' }).click()
   await screen.getByLabel(`Amount for ${wallet.label}`).fill('0.1')
 
   await expect(
@@ -190,7 +187,9 @@ test('page state survives a round trip through another page', async ({
   await expect(screen.getByRole('combobox', { name: 'Buy asset' })).toHaveText(
     'ETH · Ether',
   )
-  await expect(slippage).toHaveText('1%')
+  await expect(
+    screen.getByRole('button', { name: '1%' }),
+  ).toHaveAttribute('aria-pressed', 'true')
   const amount = screen.getByLabel(`Amount for ${wallet.label}`)
   await expect(amount).toHaveValue('0.1')
   await expect(screen.getByText(/^≈ 0\.1 ETH$/)).toBeVisible()
@@ -285,4 +284,45 @@ test('Ink routes a swap quote through Relay', async ({
   await expect(screen.getByText(/^≈ 0\.1 ETH$/)).toBeVisible()
   expect(quoted.originChainId).toBe(57073)
   expect(quoted.destinationChainId).toBe(8453)
+})
+
+test('Remove duplicates keeps one row per address', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await mockRpc(browser, {
+    url: /^http:\/\/127\.0\.0\.1:8545(?:\/.*)?$/,
+    chainId: '0x1',
+    ethCall: { '0x70a08231': word(BALANCE) },
+  })
+
+  const privateKey = generatePrivateKey()
+  const first = walletFolder('Duplicate A')
+  const second = walletFolder('Duplicate B')
+  const a = walletRow({ label: 'dup-a', privateKey, folderId: first.id })
+  const b = walletRow({ label: 'dup-b', privateKey, folderId: second.id })
+
+  await app.open('/swap')
+  await seedVelox(browser, {
+    folders: [first, second],
+    wallets: [a, b],
+    connections: [testRpc('ethereum', RPC_URL)],
+  })
+  await app.open('/swap')
+
+  await screen
+    .getByRole('button', { name: /Select wallets \(\d+ selected\)/ })
+    .click()
+  await screen
+    .getByRole('checkbox', { name: `Select all in ${first.name}` })
+    .click()
+  await screen
+    .getByRole('checkbox', { name: `Select all in ${second.name}` })
+    .click()
+  await browser.keyboard.press('Escape')
+
+  await screen.getByRole('button', { name: 'Remove duplicates' }).click()
+
+  await expect(screen.getByRole('row')).toHaveCount(2)
 })

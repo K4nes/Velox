@@ -127,6 +127,13 @@ function legacySnapshot(options: {
   }
 }
 
+/** One wallet of the selected snapshot's detail list, anchored on its address. */
+function snapshotRow(browser: Browser, address: string) {
+  return browser.locator(
+    `xpath=//span[normalize-space()="${address}"]/ancestor::li[1]`
+  )
+}
+
 function pickWallets(count: number, folderId: string): WalletRow[] {
   const wallets = mintWallets(count, folderId)
   if (wallets.length !== count) {
@@ -213,12 +220,10 @@ test('an eligible wallet renders and saves a snapshot', async ({
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible()
 
   await screen.getByRole('button', { name: 'Save snapshot' }).click()
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
 
   await expect(browser.locator('[data-snapshot-id]')).toHaveCount(1)
-  await expect(
-    screen.getByRole('button', { name: 'View Snapshot' })
-  ).toHaveCount(1)
+  await expect(screen.getByRole('button', { name: 'Refresh' })).toHaveCount(1)
 
   expect(collection.count).toBe(1)
   expect(drops.count).toBe(1)
@@ -598,37 +603,29 @@ test('a saved Scatter snapshot reloads and refreshes through Scatter', async ({
   await screen.getByRole('button', { name: 'Save snapshot' }).click()
 
   await app.open('/mint/eligibility')
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
   await expect(browser.locator('[data-snapshot-id]')).toHaveCount(1)
   await browser.locator('[data-snapshot-id]').click()
 
-  await expect(screen.getByText('Scatter', { exact: true })).toBeVisible()
+  await expect(browser.locator('[data-snapshot-id]')).toContainText('Scatter')
   await expect(
-    screen.getByRole('columnheader', { name: 'Friends Discount' }),
-  ).toBeVisible()
+    snapshotRow(browser, first.address),
+  ).toContainText('Friends Discount: Eligible')
   await expect(
-    screen
-      .getByRole('row')
-      .filter({ hasText: first.address })
-      .getByText('Eligible', { exact: true }),
-  ).toHaveCount(2)
-  await expect(
-    screen
-      .getByRole('row')
-      .filter({ hasText: second.address })
-      .getByText('Not eligible', { exact: true }),
-  ).toHaveCount(1)
+    snapshotRow(browser, second.address),
+  ).toContainText('Friends Discount: Not eligible')
 
   grants.set(second.address.toLowerCase(), ['friends'])
-  await screen.getByRole('button', { name: 'Refresh snapshot' }).click()
+  await screen.getByRole('button', { name: 'Refresh' }).click()
   await expect(
-    screen.getByRole('button', { name: 'Refresh snapshot' }),
+    screen.getByRole('button', { name: 'Refresh' }),
   ).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
 
-  const refreshed = screen.getByRole('row').filter({ hasText: second.address })
-  await expect(refreshed.getByText('Eligible', { exact: true })).toHaveCount(2)
+  await expect(
+    snapshotRow(browser, second.address),
+  ).toContainText('Friends Discount: Eligible')
   await expect(screen.getByRole('alert')).toHaveCount(0)
-  await expect(screen.getByText('Scatter', { exact: true })).toBeVisible()
+  await expect(browser.locator('[data-snapshot-id]')).toContainText('Scatter')
 
   expect(openSeaRequests()).toBe(0)
   expect(calls.collections).toHaveLength(2)
@@ -749,21 +746,25 @@ test('a snapshot written before the source was recorded refreshes through OpenSe
       }),
     ],
   })
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
 
   // Both records load with the label and the row they were written with.
   await expect(browser.locator('[data-snapshot-id]')).toHaveCount(2)
-  await expect(screen.getByText('OpenSea', { exact: true })).toBeVisible()
-  await expect(screen.getByText('Scatter', { exact: true })).toBeVisible()
+  await expect(
+    browser.locator('[data-snapshot-id="legacy-opensea"]'),
+  ).toContainText('OpenSea')
+  await expect(
+    browser.locator('[data-snapshot-id="legacy-scatter"]'),
+  ).toContainText('Scatter')
 
   await browser.locator('[data-snapshot-id="legacy-opensea"]').click()
   await expect(screen.getByText(wallet.address)).toBeVisible()
+  await expect(snapshotRow(browser, wallet.address)).toContainText(
+    'Public: Eligible',
+  )
+  await screen.getByRole('button', { name: 'Refresh' }).click()
   await expect(
-    screen.getByRole('columnheader', { name: 'Public' }),
-  ).toBeVisible()
-  await screen.getByRole('button', { name: 'Refresh snapshot' }).click()
-  await expect(
-    screen.getByRole('button', { name: 'Refresh snapshot' }),
+    screen.getByRole('button', { name: 'Refresh' }),
   ).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
 
   expect(drops.count).toBe(1)
@@ -777,12 +778,14 @@ test('a snapshot written before the source was recorded refreshes through OpenSe
   // A reload clears the cached sign-in token, so the second refresh signs in again
   // and every OpenSea endpoint has answered twice.
   await app.open('/mint/eligibility')
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
   await browser.locator('[data-snapshot-id="legacy-scatter"]').click()
-  await expect(screen.getByText('Scatter', { exact: true })).toBeVisible()
-  await screen.getByRole('button', { name: 'Refresh snapshot' }).click()
   await expect(
-    screen.getByRole('button', { name: 'Refresh snapshot' }),
+    browser.locator('[data-snapshot-id="legacy-scatter"]'),
+  ).toContainText('Scatter')
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  await expect(
+    screen.getByRole('button', { name: 'Refresh' }),
   ).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 })
 
   expect(drops.count).toBe(2)
@@ -793,5 +796,48 @@ test('a snapshot written before the source was recorded refreshes through OpenSe
   expect(scatterRequests()).toBe(0)
   await expect(screen.getByRole('alert')).toHaveCount(0)
   // OpenSea answered, so the record's old Scatter label is corrected.
-  await expect(screen.getByText('OpenSea', { exact: true })).toBeVisible()
+  await expect(
+    browser.locator('[data-snapshot-id="legacy-scatter"]'),
+  ).toContainText('OpenSea')
+})
+
+test('Send to Mint hands the collection and wallets to Mint Tasks', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('Eligibility Handoff')
+  const [wallet] = pickWallets(1, folder.id)
+  if (!wallet) throw new Error('one wallet required')
+  const COLLECTION = 'https://scatter.art/c/scatter-handoff'
+
+  await mockScatterNetwork({
+    browser,
+    slug: 'scatter-handoff',
+    lists: [{ id: 'public', name: 'Public' }],
+    eligible: () => ['public'],
+  })
+
+  await openEligibilityWith(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await checkScatterCollection(browser, screen, {
+    slug: 'scatter-handoff',
+    folder,
+  })
+  await expect(
+    screen
+      .getByRole('row')
+      .filter({ hasText: wallet.address })
+      .getByText('Eligible', { exact: true }),
+  ).toBeVisible({ timeout: 60_000 })
+
+  await screen.getByRole('button', { name: 'Send 1 to Mint' }).click()
+
+  await expect(browser).toHaveURL('/mint/tasks')
+  await expect(
+    screen.getByLabel('Collection URL or slug (OpenSea / Scatter)'),
+  ).toHaveValue(COLLECTION)
 })

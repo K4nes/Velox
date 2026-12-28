@@ -30,10 +30,14 @@ function StatusCell({
   step,
   openseaUrl,
   tokenId,
+  onRetry,
+  canRetry,
 }: {
   step: RunStepState | undefined
   openseaUrl: string
   tokenId: string
+  onRetry: () => void
+  canRetry: boolean
 }) {
   if (!step) {
     return <span className="text-muted-foreground text-xs">—</span>
@@ -45,21 +49,33 @@ function StatusCell({
     step.status === 'submitting'
 
   return (
-    <RunStatusCell
-      tone={RUN_STEP_TONE[step.status]}
-      label={RUN_STEP_LABEL[step.status]}
-      live={live}
-      note={
-        step.status === 'listed' && step.orderHash ? (
-          <OrderHashNote
-            orderHash={step.orderHash}
-            openseaUrl={openseaUrl}
-            tokenId={tokenId}
-          />
-        ) : undefined
-      }
-      error={step.status === 'failed' ? step.error : undefined}
-    />
+    <div className="flex flex-col items-start gap-1">
+      <RunStatusCell
+        tone={RUN_STEP_TONE[step.status]}
+        label={RUN_STEP_LABEL[step.status]}
+        live={live}
+        note={
+          step.status === 'listed' && step.orderHash ? (
+            <OrderHashNote
+              orderHash={step.orderHash}
+              openseaUrl={openseaUrl}
+              tokenId={tokenId}
+            />
+          ) : undefined
+        }
+        error={step.status === 'failed' ? step.error : undefined}
+      />
+      {step.status === 'failed' ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={!canRetry}
+          className="text-xs font-medium underline-offset-2 hover:underline disabled:opacity-50"
+        >
+          Retry
+        </button>
+      ) : null}
+    </div>
   )
 }
 
@@ -74,6 +90,8 @@ export function Inventory({
   running,
   onToggleToken,
   onToggleAll,
+  onRetry,
+  canRetry,
 }: {
   state: HoldingsScanState
   rows: readonly HeldToken[]
@@ -85,6 +103,10 @@ export function Inventory({
   running: boolean
   onToggleToken: (key: string) => void
   onToggleAll: () => void
+  // A failed listing leaves its token selected, so the retry is the same run
+  // over what is left armed.
+  onRetry: () => void
+  canRetry: boolean
 }) {
   const selectable = rows.filter((row) => Math.floor(row.quantity) >= 1)
   const selectedVisible = rows.filter((row) => selectedKeys.includes(row.key))
@@ -165,7 +187,7 @@ export function Inventory({
       <Table aria-label="Held NFT inventory">
         <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted">
           <TableRow>
-            <TableHead className="w-10 px-3">
+            <TableHead className="w-10">
               <Checkbox
                 aria-label="Select every token in this view"
                 checked={headerChecked}
@@ -173,13 +195,13 @@ export function Inventory({
                 onCheckedChange={onToggleAll}
               />
             </TableHead>
-            <TableHead className="text-muted-foreground px-3 text-xs font-medium">
+            <TableHead>
               Token
             </TableHead>
-            <TableHead className="text-muted-foreground w-[200px] px-3 text-xs font-medium">
+            <TableHead className="w-[200px]">
               Wallet
             </TableHead>
-            <TableHead className="text-muted-foreground w-[240px] px-3 text-xs font-medium">
+            <TableHead className="w-[240px]">
               Status
             </TableHead>
           </TableRow>
@@ -187,7 +209,7 @@ export function Inventory({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.key}>
-              <TableCell className="px-3">
+              <TableCell>
                 <Checkbox
                   aria-label={`Select token #${row.tokenId}`}
                   checked={selectedKeys.includes(row.key)}
@@ -200,7 +222,7 @@ export function Inventory({
                   onCheckedChange={() => onToggleToken(row.key)}
                 />
               </TableCell>
-              <TableCell className="px-3">
+              <TableCell>
                 <div className="flex items-center gap-2.5">
                   <TokenImage
                     src={row.imageUrl}
@@ -222,7 +244,7 @@ export function Inventory({
                   ) : null}
                 </div>
               </TableCell>
-              <TableCell className="px-3">
+              <TableCell>
                 <div className="flex flex-col">
                   <span
                     className="max-w-[180px] truncate text-[13px]"
@@ -235,11 +257,13 @@ export function Inventory({
                   </span>
                 </div>
               </TableCell>
-              <TableCell className="px-3">
+              <TableCell>
                 <StatusCell
                   step={tokenStates.get(row.key)}
                   openseaUrl={row.openseaUrl}
                   tokenId={row.tokenId}
+                  onRetry={onRetry}
+                  canRetry={canRetry}
                 />
               </TableCell>
             </TableRow>

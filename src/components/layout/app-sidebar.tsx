@@ -35,7 +35,7 @@ export function AppSidebar() {
             className="size-8 shrink-0 object-contain"
           />
           <div className="flex flex-col group-data-[collapsible=icon]:hidden">
-            <p className="text-sm font-medium">Velox</p>
+            <p className="font-heading text-sm font-semibold">Velox</p>
             <p className="text-xs text-sidebar-foreground/70">
               {`v${__APP_VERSION__}`}
             </p>

@@ -122,13 +122,14 @@ is live-only.
 | `src/pages/` | Route components; the path mirrors the URL. `<page>.tsx` is the route entry and its parts live in `src/pages/<page>/`, so a search for the page name returns both — open the entry first. |
 | `src/components/ui/` | Vendored shadcn + Animate UI primitives. |
 | `src/components/layout/` | `app-layout`, `app-header`, `app-sidebar`, `app-context-menu`. |
-| `src/components/` | Components shared by several pages (`wallet-select`, `empty-state`, `body-message`, `summary-row`, `run-status-cell`, `tx-hash-link`, `token-image`), plus the `dither-kit/` chart primitives, `lightswind/` toggle and `theme/` provider. |
+| `src/components/` | Components shared by several pages (`wallet-select`, `panel-header`, `collection-scan-bar`, `segmented-control`, `held-inventory-header`, `empty-state`, `body-message`, `summary-row`, `run-status-cell`, `tx-hash-link`, `token-image`, `confirm-dialog`, `reicon-frame`), plus the `dither-kit/` chart primitives and `motion/` interactions (`clipped-tabs`, `desktop-submenu`, `hold-confirm-button`, `intent-surface`). |
 | `src/lib/` | Domain logic: OpenSea, Seaport, Relay, PnL, transfer, swap, wallets, storage, clipboard. `chain/transport.ts` is the one module that picks between a `/api/*` route and an in-app command, so a caller never branches on the lane. |
+| `src/lib/navigation/` | `handoff.ts`: typed cross-route operator handoffs on React Router `location.state` under `veloxHandoff` — `Eligibility → Mint Tasks` and `Portfolio → Bulk Sell / Instant Sell / Transfer`. |
 | `src/lib/mint/` | Mint domain: amount, arm schedule, provider registry, prepared calldata, the run, and the ERC-20 allowance model in `allowance.ts`. The Scatter Check probe is `src/lib/scatter/probe.ts`, the run's approval step is `approve.ts`, and `tests/contract/scatterMintErc20.json` pins the collection as spender. |
-| `src/hooks/` | Long-running flows and their run state (scans, listings, mints, swaps). |
+| `src/hooks/` | Long-running flows and their run state (scans, listings, mints, swaps), plus `use-portfolio-handoff.ts` for applying a Portfolio row-action handoff to a batch page. |
 | `src/config/` | Chains, routes, nav groups, swap assets. |
 | `tests/` | E2E suites, one folder per feature; `live/` holds the ones that need real credentials. |
-| `tests/support/` | Shared fixtures for the browser suites: `mint.ts` (mock network and RPC, seeds, live mint prep), `data.ts` (wallets, the chain pin, connection rows), `seed.ts` (IndexedDB seed), `env.ts`. |
+| `tests/support/` | Shared fixtures for the browser suites: `mint.ts` (mock network and RPC, seeds, live mint prep), `data.ts` (wallets, the chain pin, connection rows), `seed.ts` (IndexedDB seed), `hold.ts` (hold-to-confirm Space-hold helper), `env.ts`. |
 | `server/` | Vite middleware: SIWE proxy, CMC price route. |
 | `src-tauri/` | The Tauri v2 shell: `tauri.conf.json`, `tauri.linux.conf.json` (AppImage target, icons, desktop/AppStream files and the Linux updater endpoint), `linux/hicolor-index.theme`, `capabilities/default.json` (what the window may call), and `src/lib.rs` + `src/auth.rs` + `src/siwe.rs` + `src/price.rs` + `src/reply.rs`, the commands the installed app runs. `tests/` holds the stub-upstream suites. `scripts/desktop-check.mjs` checks the installed Windows app. |
 | `docs/` | Local research notes; not tracked by git. |
@@ -176,7 +177,7 @@ step in the `migrations` table in `src/lib/db/db-migrations.ts`. Those steps run
 upgrades the database. PnL records carry `v` on their nested `breakdown`. Readers test that
 it is present (`'v' in stored`) to tell the current split from the legacy `invested` shape,
 so a bump alone changes nothing at runtime; a new shape needs a new branch. localStorage
-holds theme, active chain and the card image cache only.
+holds the active chain and the card image cache only.
 
 **Secrets.** Wallet private keys are only used to sign locally, and leave the browser only
 in the backup file the operator exports on purpose; that file is unencrypted and carries

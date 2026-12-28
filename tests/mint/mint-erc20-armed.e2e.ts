@@ -132,10 +132,10 @@ test('an armed token-priced list approves and mints without simulating the mint'
   await expect(row.getByText('Scheduled', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Token List' }).click()
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Mint opens in')).toBeVisible({
     timeout: 10_000,
   })
@@ -210,7 +210,7 @@ test('a token-priced row keeps Start enabled at the quantity Check priced', asyn
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  await expect(screen.getByRole('button', { name: 'Start Mint' })).toBeEnabled()
+  await expect(screen.getByRole('button', { name: 'Start mint' })).toBeEnabled()
 })
 
 test('raising a token-priced quantity disables Start until Check reprices it', async ({
@@ -237,7 +237,7 @@ test('raising a token-priced quantity disables Start until Check reprices it', a
   await expect(row.getByText('Eligible', { exact: true })).toBeVisible({
     timeout: 60_000,
   })
-  const start = screen.getByRole('button', { name: 'Start Mint' })
+  const start = screen.getByRole('button', { name: 'Start mint' })
   await screen.getByLabel('Quantity').fill('2')
   await expect(start).toBeDisabled()
 

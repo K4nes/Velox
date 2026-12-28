@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import {
-  Copy,
-  Eye,
-  EyeOff,
-  GripVertical,
-  Plus,
-  Trash2,
-  Zap,
-} from 'lucide-react'
+import { Copy, Eye, EyeOff, Plus, Trash2, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
+import { IntentActions, IntentSurface } from '@/components/motion/intent-surface'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -52,7 +45,7 @@ export function KeysSection({
 }: KeysSectionProps) {
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
   const [focusedId, setFocusedId] = useState<string | null>(null)
-  // Pressing the grip arms dragging and the drag handlers clear it, so a drag
+  // Pressing the index arms dragging and the drag handlers clear it, so a drag
   // inside the key input still selects text.
   const [armedId, setArmedId] = useState<string | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -68,6 +61,7 @@ export function KeysSection({
       return
     }
     input.focus()
+    input.select()
     setFocusId(null)
   }, [focusId, credentials])
 
@@ -99,6 +93,12 @@ export function KeysSection({
       }
       return next
     })
+  }
+
+  function replaceKey(id: string) {
+    setRevealed((current) => new Set(current).add(id))
+    setFocusedId(id)
+    setFocusId(id)
   }
 
   async function copy(credential: Credential, label: string) {
@@ -145,7 +145,7 @@ export function KeysSection({
           No keys yet. Add one to start using {connectionName}.
         </p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="divide-y overflow-hidden rounded-lg border">
           {credentials.map((credential, index) => {
             const label = `Key ${index + 1}`
             const entry = probes[credential.id]
@@ -156,9 +156,10 @@ export function KeysSection({
             const busyWithProbe = busy.has(`key:${credential.id}`)
             const visible =
               revealed.has(credential.id) || focusedId === credential.id
+            const failed = probe !== undefined && !probe.ok
 
             return (
-              <div
+              <IntentSurface
                 key={credential.id}
                 draggable={armedId === credential.id}
                 onDragStart={(event) => {
@@ -187,44 +188,21 @@ export function KeysSection({
                   }
                 }}
                 className={cn(
-                  'flex items-center gap-2',
+                  'velox-intent-surface flex h-11 items-center gap-2 px-2',
                   draggingId === credential.id && 'opacity-60'
                 )}
               >
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Reorder ${label}`}
-                      onMouseDown={() => setArmedId(credential.id)}
-                      onMouseUp={() => setArmedId(null)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'ArrowUp') {
-                          event.preventDefault()
-                          move(index, index - 1)
-                        }
-                        if (event.key === 'ArrowDown') {
-                          event.preventDefault()
-                          move(index, index + 1)
-                        }
-                      }}
-                      className="cursor-grab text-muted-foreground active:cursor-grabbing"
-                    >
-                      <GripVertical />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    Drag to reorder, or use the arrow keys
-                  </TooltipContent>
-                </Tooltip>
-
-                <span className="w-5 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                <span
+                  title="Drag to reorder"
+                  onMouseDown={() => setArmedId(credential.id)}
+                  onMouseUp={() => setArmedId(null)}
+                  className="w-5 shrink-0 cursor-grab select-none font-mono text-[11px] text-muted-foreground tabular-nums active:cursor-grabbing"
+                >
                   {String(index + 1).padStart(2, '0')}
                 </span>
 
-                <div className="flex w-[104px] shrink-0 items-center gap-1.5">
-                  <span className="text-xs font-medium">{label}</span>
+                <div className="flex w-[112px] shrink-0 items-center gap-1.5">
+                  <span className="truncate text-xs font-medium">{label}</span>
                   {index === 0 && !autoFallback ? (
                     <Badge className="h-5 px-1.5 text-[11px]">Selected</Badge>
                   ) : null}
@@ -254,10 +232,43 @@ export function KeysSection({
                   className="h-8 min-w-0 flex-1 font-mono text-xs"
                 />
 
-                {probe === undefined ? null : <ProbeBadge probe={probe} />}
+                {probe === undefined ? null : probe.ok ? (
+                  <ProbeBadge probe={probe} />
+                ) : (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Badge
+                      variant="destructive"
+                      title={probe.error}
+                      className="shrink-0 text-[11px]"
+                    >
+                      {failedProbeLabel(probe)}
+                    </Badge>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="px-1.5 text-[11px] text-muted-foreground"
+                      onClick={() => replaceKey(credential.id)}
+                    >
+                      Replace key
+                    </Button>
+                    {testable ? (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="px-1.5 text-[11px]"
+                        disabled={
+                          busyWithProbe || credential.value.trim() === ''
+                        }
+                        onClick={() => onTest(credential)}
+                      >
+                        Retest
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
 
                 <div className="flex shrink-0 items-center gap-0.5">
-                  {testable ? (
+                  {testable && !failed ? (
                     <RowAction
                       label={`Test ${label}`}
                       disabled={
@@ -291,7 +302,28 @@ export function KeysSection({
                     <Trash2 />
                   </RowAction>
                 </div>
-              </div>
+
+                <IntentActions className="flex shrink-0 items-center gap-0.5">
+                  <RowAction
+                    label={`Move ${label} up`}
+                    disabled={index === 0}
+                    onClick={() => move(index, index - 1)}
+                  >
+                    <span aria-hidden className="text-[13px] leading-none">
+                      ↑
+                    </span>
+                  </RowAction>
+                  <RowAction
+                    label={`Move ${label} down`}
+                    disabled={index === credentials.length - 1}
+                    onClick={() => move(index, index + 1)}
+                  >
+                    <span aria-hidden className="text-[13px] leading-none">
+                      ↓
+                    </span>
+                  </RowAction>
+                </IntentActions>
+              </IntentSurface>
             )
           })}
         </div>
@@ -351,8 +383,24 @@ function maskValue(value: string): string {
   return `${trimmed.slice(0, 6)}••••${trimmed.slice(-4)}`
 }
 
-function ProbeBadge({ probe }: { probe: ProbeResult }) {
-  if (probe.ok && probe.warning !== null) {
+function failedProbeLabel(probe: Extract<ProbeResult, { ok: false }>): string {
+  if (probe.status === 401 || probe.status === 403) {
+    return `Rejected · ${probe.status}`
+  }
+  if (probe.status === null && /tim(?:ed)?\s*out|no answer/i.test(probe.error)) {
+    return 'Timeout'
+  }
+  return probe.status === null || probe.status < 400
+    ? 'Failed'
+    : `Failed · ${probe.status}`
+}
+
+function ProbeBadge({
+  probe,
+}: {
+  probe: Extract<ProbeResult, { ok: true }>
+}) {
+  if (probe.warning !== null) {
     return (
       <Badge
         variant="outline"
@@ -364,26 +412,13 @@ function ProbeBadge({ probe }: { probe: ProbeResult }) {
     )
   }
 
-  if (probe.ok) {
-    return (
-      <Badge
-        variant="outline"
-        title={probe.warning ?? probe.detail}
-        className="shrink-0 border-success/30 bg-success/10 font-mono text-[11px] text-success"
-      >
-        {probe.latencyMs} ms
-      </Badge>
-    )
-  }
-
-  const rejected = probe.status === 401 || probe.status === 403
   return (
     <Badge
-      variant="destructive"
-      title={probe.error}
-      className="shrink-0 text-[11px]"
+      variant="outline"
+      title={probe.warning ?? probe.detail}
+      className="shrink-0 border-success/30 bg-success/10 font-mono text-[11px] text-success"
     >
-      {rejected ? 'Rejected' : 'Failed'}
+      {probe.latencyMs} ms
     </Badge>
   )
 }

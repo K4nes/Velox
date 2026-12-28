@@ -184,7 +184,7 @@ test('switching collections drops the previous read before the new one fails', a
   )
 
   await screen.getByLabel(READ_COLLECTION_LABEL, { exact: true }).fill(OTHER_SLUG)
-  await screen.getByRole('button', { name: 'Scan held NFTs' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
 
   await expect(browser.locator('p[role="alert"]')).toBeVisible()
   await expect(

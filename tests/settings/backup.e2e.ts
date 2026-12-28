@@ -13,6 +13,7 @@ import {
   walletRow,
 } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
+import { holdButton } from '../support/hold'
 import { holdingsFixture } from '../support/fixtures/holdings'
 import { pnlRecordFixture } from '../support/fixtures/pnl'
 import { mockCollection, mockHoldings } from '../support/opensea'
@@ -324,9 +325,10 @@ test('a restored wallet signs a transfer', async ({ app, browser, screen }) => {
   await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
   await screen.getByLabel('Or paste an address').fill(DESTINATION)
   await screen.getByLabel('Or paste an address').press('Tab')
-  await screen
-    .getByRole('button', { name: `Transfer ${TOKEN_ID} NFT` })
-    .click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: `Hold to transfer ${TOKEN_ID} NFT` }),
+  )
 
   await expect.poll(() => rpc.count('eth_sendRawTransaction')).toBe(1)
   const broadcast = rpc.calls.filter(

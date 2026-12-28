@@ -17,7 +17,7 @@ export function AppHeader() {
   return (
     <header className="flex h-12 items-center gap-2 border-b px-3">
       <SidebarTrigger />
-      <span className="text-sm font-medium">{title}</span>
+      <span className="truncate font-heading text-sm font-semibold">{title}</span>
     </header>
   )
 }

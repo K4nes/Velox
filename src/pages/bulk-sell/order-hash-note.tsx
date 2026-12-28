@@ -17,10 +17,14 @@ export function OrderHashNote({
   orderHash,
   openseaUrl,
   tokenId,
+  revealOnIntent = false,
 }: {
   orderHash: string
   openseaUrl: string
   tokenId: string
+  // The asset link is secondary, so a table row holds its space and reveals it
+  // on hover or focus without shifting the columns.
+  revealOnIntent?: boolean
 }) {
   return (
     <span className="flex min-w-0 items-center gap-1">
@@ -40,7 +44,11 @@ export function OrderHashNote({
           rel="noreferrer"
           title="Open the asset page on OpenSea"
           aria-label={`Open token #${tokenId} on OpenSea in a new tab`}
-          className="text-muted-foreground hover:text-foreground shrink-0"
+          className={
+            revealOnIntent
+              ? 'text-muted-foreground hover:text-foreground focus-visible:text-foreground shrink-0 opacity-0 transition-opacity motion-reduce:transition-none group-hover/row:opacity-100 group-focus-within/row:opacity-100'
+              : 'text-muted-foreground hover:text-foreground shrink-0'
+          }
           onClick={onExternalLinkClick(openseaUrl)}
         >
           <ExternalLink className="size-3" />

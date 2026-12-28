@@ -38,7 +38,7 @@ test(
     const drop = await readDrop(slug)
 
     // The scheduled scenario owns the future-stage case; here a stage must
-    // already be open, otherwise `Start Mint` would arm instead of minting.
+    // already be open, otherwise `Start mint` would arm instead of minting.
     test.skip(!drop.live, 'no stage is open; tests/live/mint/scheduled.e2e.ts covers the armed run')
     const stage = drop.active
     if (stage === null) {
@@ -61,7 +61,7 @@ test(
     await selectMintStage(screen, drop.stages, stage)
     await screen.getByLabel('Quantity').fill('1')
     await pinMintGas(screen)
-    await screen.getByRole('button', 'Start Mint').click()
+    await screen.getByRole('button', 'Start mint').click()
 
     await expect(
       screen.getByText('Confirmed', { exact: true }).first(),

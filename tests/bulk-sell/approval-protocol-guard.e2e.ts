@@ -104,7 +104,7 @@ async function openTamperedListing(input: {
 
   await input.screen.getByRole('checkbox', { name: 'Select token #1' }).check()
   await input.screen.getByLabel('Price per item · ETH').fill('0.01')
-  await input.screen.getByRole('button', { name: 'Create listings' }).click()
+  await input.screen.getByRole('button', { name: 'List 1 NFT' }).click()
 
   return { submissions, rpc }
 }

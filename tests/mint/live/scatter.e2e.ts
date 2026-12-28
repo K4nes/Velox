@@ -52,7 +52,7 @@ test(`the live Scatter collection ${SLUG} loads its lists`, async ({
   })
 
   // The picker names a list the real API answered with, not a placeholder.
-  const stage = (await screen.getByLabel('Mint Stage').textContent()) ?? ''
+  const stage = (await screen.getByLabel('Stage').textContent()) ?? ''
   expect(stage).not.toBe('Check a collection first')
   expect(stage).not.toBe('Select a stage')
 

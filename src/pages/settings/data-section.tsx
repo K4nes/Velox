@@ -82,69 +82,61 @@ export function DataSection({ onImported }: DataSectionProps) {
 
   return (
     <Card className="flex shrink-0 flex-col gap-0 overflow-hidden py-0">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-        <h2 className="truncate text-[13px] font-semibold">Data</h2>
+      <div className="flex h-14 shrink-0 items-center justify-between gap-4 px-4">
+        <h2 className="text-[13px] font-semibold">Data</h2>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
+            aria-label="Import backup"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload data-icon="inline-start" />
+            Import
+          </Button>
+          <Button
+            variant="default"
             disabled={busy}
             onClick={() => void exportBackup()}
           >
             <Download data-icon="inline-start" />
             Export
           </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => inputRef.current?.click()}
-          >
-            <Upload data-icon="inline-start" />
-            Import backup
-          </Button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 px-4 py-3">
-        <p className="text-xs text-muted-foreground">
-          Wallets, folders, provider connections and PnL records travel in one
-          JSON file. The file holds wallet private keys and provider API keys, so
-          keep it where no one else can read it. An import replaces the rows it
-          shares with this install and keeps the rest.
+      {error !== null ? (
+        <p role="alert" className="border-t px-4 py-2 text-xs text-destructive">
+          {error}
         </p>
+      ) : null}
 
-        {error !== null ? (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
+      {pending !== null ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2">
+          <p className="text-xs">
+            <span className="font-medium">{pending.fileName}</span> holds{' '}
+            {describe(backupCounts(pending.backup))}.
           </p>
-        ) : null}
-
-        {pending !== null ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-2">
-            <p className="text-xs">
-              <span className="font-medium">{pending.fileName}</span> holds{' '}
-              {describe(backupCounts(pending.backup))}.
-            </p>
-            <div className="flex items-center gap-2">
-              <Button disabled={busy} onClick={() => void confirm()}>
-                Import
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setPending(null)}
-              >
-                Cancel
-              </Button>
-            </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void confirm()}>
+              Import
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setPending(null)}
+            >
+              Cancel
+            </Button>
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
-      <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+      <span className="sr-only">
         Uninstalling the Velox desktop app with &ldquo;delete app data&rdquo;
-        ticked deletes its data folder, wallets and private keys included.
-        Export a backup before you uninstall.
-      </p>
+        ticked deletes its data folder.
+      </span>
 
       <input
         ref={inputRef}

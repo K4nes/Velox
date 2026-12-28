@@ -62,7 +62,7 @@ test('two wallets mint in parallel and settle once each', async ({
 
   await screen.getByLabel('Quantity').fill('1')
   await pinMintGas(screen)
-  await screen.getByRole('button', 'Start Mint').click()
+  await screen.getByRole('button', 'Start mint').click()
 
   await expect(screen.getByText('Confirmed', { exact: true })).toHaveCount(2, {
     timeout: 60_000,

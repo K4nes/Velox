@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -7,8 +8,26 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { EligibilityTableState, StageColumn } from '@/lib/opensea/eligibility'
+import type {
+  EligibilityTableState,
+  StageColumn,
+} from '@/lib/opensea/eligibility'
 import type { Marketplace } from '@/lib/collection-source'
+
+export function EligibilityStatusBadge({ eligible }: { eligible: boolean }) {
+  return (
+    <Badge
+      variant="secondary"
+      className={cn(
+        eligible
+          ? 'bg-success/10 text-success'
+          : 'bg-muted text-muted-foreground'
+      )}
+    >
+      {eligible ? 'Eligible' : 'Not eligible'}
+    </Badge>
+  )
+}
 
 export function EligibilityResultSummary({
   name,
@@ -26,23 +45,21 @@ export function EligibilityResultSummary({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-      <span className="flex items-center gap-2">
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt=""
-            className="size-6 shrink-0 rounded-sm object-cover"
-            onError={(event) => {
-              event.currentTarget.style.display = 'none'
-            }}
-          />
-        ) : null}
-        <span className="text-sm font-medium">{name}</span>
-      </span>
+    <>
+      {imageUrl ? (
+        <img
+          src={imageUrl}
+          alt=""
+          className="size-6 shrink-0 rounded-sm object-cover"
+          onError={(event) => {
+            event.currentTarget.style.display = 'none'
+          }}
+        />
+      ) : null}
+      <span className="truncate text-[13px] font-semibold">{name}</span>
       <Badge variant="secondary">{marketplace}</Badge>
-      <span className="text-muted-foreground">{chain}</span>
-    </div>
+      <span className="text-muted-foreground truncate text-xs">{chain}</span>
+    </>
   )
 }
 
@@ -60,28 +77,17 @@ export function EligibilityResultTable({
       <Table>
         <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted">
           <TableRow>
-            <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-              #
-            </TableHead>
-            <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-              Wallet Profile
-            </TableHead>
-            <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-              Address
-            </TableHead>
+            <TableHead>#</TableHead>
+            <TableHead>Wallet Profile</TableHead>
+            <TableHead>Address</TableHead>
             {stageColumns.length > 0 ? (
               stageColumns.map((column) => (
-                <TableHead
-                  key={column.uuid}
-                  className="text-muted-foreground px-3 text-center text-xs font-medium whitespace-normal"
-                >
+                <TableHead key={column.uuid} className="text-center whitespace-normal">
                   {column.label}
                 </TableHead>
               ))
             ) : (
-              <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-                Mint Stage
-              </TableHead>
+              <TableHead>Mint Stage</TableHead>
             )}
           </TableRow>
         </TableHeader>
@@ -134,15 +140,7 @@ export function EligibilityResultTable({
                         className="px-3 text-center text-xs"
                       >
                         {stage ? (
-                          <span
-                            className={
-                              stage.eligible
-                                ? 'text-success'
-                                : 'text-muted-foreground'
-                            }
-                          >
-                            {stage.eligible ? 'Eligible' : 'Not eligible'}
-                          </span>
+                          <EligibilityStatusBadge eligible={stage.eligible} />
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}

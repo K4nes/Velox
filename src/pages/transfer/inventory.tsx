@@ -201,7 +201,7 @@ export function Inventory({
       <Table aria-label="Held NFT inventory">
         <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted">
           <TableRow>
-            <TableHead className="w-10 px-3">
+            <TableHead className="w-10">
               <Checkbox
                 aria-label="Select every token in this view"
                 checked={headerChecked}
@@ -209,16 +209,14 @@ export function Inventory({
                 onCheckedChange={onToggleAll}
               />
             </TableHead>
-            <TableHead className="text-muted-foreground px-3 text-xs font-medium">
-              NFT
-            </TableHead>
-            <TableHead className="text-muted-foreground w-[150px] px-3 text-xs font-medium">
+            <TableHead>NFT</TableHead>
+            <TableHead className="w-[150px]">
               Source wallet
             </TableHead>
-            <TableHead className="text-muted-foreground w-[90px] px-3 text-xs font-medium">
+            <TableHead className="w-[90px]">
               Chain
             </TableHead>
-            <TableHead className="text-muted-foreground w-[170px] px-3 text-xs font-medium">
+            <TableHead className="w-[170px]">
               Status
             </TableHead>
           </TableRow>

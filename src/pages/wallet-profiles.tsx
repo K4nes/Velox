@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Folder, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
+import { IntentActions } from '@/components/motion/intent-surface'
+import { PanelHeader } from '@/components/panel-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -13,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -23,6 +26,7 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { chainBySlug, chains } from '@/config/chains'
+import { writeClipboardText } from '@/lib/clipboard/clipboard'
 import { useWalletBalances } from '@/hooks/data/use-wallet-balances'
 import { getAll, put, remove } from '@/lib/db/db'
 import { toMessage } from '@/lib/core/message'
@@ -47,6 +51,25 @@ import {
 import type { FolderRecord, WalletProfile } from '@/lib/wallet/wallet-model'
 import { cn } from '@/lib/utils'
 
+function formatSyncedLabel(syncedAt: number, now: number): string {
+  const seconds = Math.max(0, Math.round((now - syncedAt) / 1000))
+  if (seconds < 5) return 'Synced just now'
+  if (seconds < 60) return `Synced ${seconds}s ago`
+  return `Synced ${Math.floor(seconds / 60)}m ago`
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!active) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [active])
+
+  return now
+}
+
 export function WalletProfilesPage() {
   const [folderRecords, setFolderRecords] = useState<FolderRecord[]>([])
   const [walletRecords, setWalletRecords] = useState<StoredWallet[]>([])
@@ -61,6 +84,11 @@ export function WalletProfilesPage() {
   const [skippedCount, setSkippedCount] = useState(0)
   const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [showKeys, setShowKeys] = useState(false)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [syncedAt, setSyncedAt] = useState<number | null>(null)
+  const copyTimer = useRef<number | null>(null)
+  const wasLoading = useRef(false)
   const [confirmTarget, setConfirmTarget] = useState<
     | { kind: 'folder'; name: string; count: number }
     | { kind: 'wallet'; id: string; label: string }
@@ -136,6 +164,36 @@ export function WalletProfilesPage() {
     errorMessage: visibleBalanceError,
     runRefresh,
   } = useWalletBalances(chainSlug, uniqueAddressCsv)
+
+  const now = useNow(syncedAt !== null)
+  const syncLabel = syncedAt === null ? null : formatSyncedLabel(syncedAt, now)
+
+  // The hook reports only a loading flag, so a successful run is the falling
+  // edge: the request finished and every balance on the page is current.
+  useEffect(() => {
+    if (balanceLoading) {
+      wasLoading.current = true
+      return
+    }
+    if (!wasLoading.current) return
+    wasLoading.current = false
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSyncedAt(Date.now())
+  }, [balanceLoading])
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    },
+    []
+  )
+
+  const copyAddress = (wallet: { id: string; address: string }) => {
+    void writeClipboardText(wallet.address).catch(() => {})
+    setCopiedId(wallet.id)
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopiedId(null), 1500)
+  }
 
   const folders = useMemo(
     () => toFolders(folderRecords, walletRecords, balances, chainSlug),
@@ -457,12 +515,10 @@ export function WalletProfilesPage() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
         <Card className="flex w-full shrink-0 flex-col gap-0 overflow-hidden py-0 lg:w-[340px]">
-          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="truncate text-[13px] font-semibold">Folders</h2>
-              <Badge variant="secondary">{folders.length}</Badge>
-            </div>
-          </div>
+          <PanelHeader
+            title="Folders"
+            badge={<Badge variant="secondary">{folders.length}</Badge>}
+          />
 
           <div ref={folderListRef} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
             {folders.map((folder) => {
@@ -483,7 +539,7 @@ export function WalletProfilesPage() {
                     resetImport()
                   }}
                   className={cn(
-                    'flex h-16 w-full shrink-0 items-center gap-2.5 rounded-sm px-3 text-left transition-colors ease-out',
+                    'flex min-h-16 w-full shrink-0 items-center gap-2.5 rounded-sm px-3 text-left transition-colors ease-out',
                     active ? 'bg-muted' : 'hover:bg-muted/50'
                   )}
                 >
@@ -517,12 +573,6 @@ export function WalletProfilesPage() {
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <span
-                      className={cn(
-                        'size-1.5 rounded-full',
-                        funded ? 'bg-success' : 'bg-muted-foreground'
-                      )}
-                    />
                     <span
                       className={cn(
                         'text-xs font-medium',
@@ -566,7 +616,7 @@ export function WalletProfilesPage() {
               onChange={(event) => setFolderName(event.target.value)}
               placeholder="Folder name"
             />
-            <Button type="submit" disabled={!folderName.trim()}>
+            <Button type="submit" variant="outline" disabled={!folderName.trim()}>
               <Plus />
               Create
             </Button>
@@ -576,61 +626,66 @@ export function WalletProfilesPage() {
         <Card className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
           {activeFolder ? (
             <>
-              <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  <h2 className="truncate text-[13px] font-semibold">
-                    {activeFolder.name}
-                  </h2>
+              <PanelHeader
+                title={activeFolder.name}
+                badge={
                   <Badge
                     variant="secondary"
                     className="hidden shrink-0 xl:inline-flex"
                   >
                     {walletCount(activeFolder.wallets.length)}
                   </Badge>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Select value={chainSlug} onValueChange={selectChain}>
-                    <SelectTrigger aria-label="Chain" className="w-[150px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent position="popper" sideOffset={4}>
-                      {chains.map((option) => (
-                        <SelectItem key={option.slug} value={option.slug}>
-                          {option.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Check balances"
-                    aria-busy={balanceLoading}
-                    disabled={balanceLoading || !uniqueAddressCsv}
-                    onClick={() => void runRefresh(uniqueAddressCsv.split(','))}
-                  >
-                    <RefreshCw className={cn(balanceLoading && 'animate-spin')} />
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    size="icon-sm"
-                    aria-label={`Delete folder ${activeFolder.name}`}
-                    disabled={importing || deleting}
-                    onClick={(event) => {
-                      if (event.detail > 1) {
-                        return
-                      }
-                      setConfirmTarget({
-                        kind: 'folder',
-                        name: activeFolder.name,
-                        count: activeFolder.wallets.length,
-                      })
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </div>
+                }
+                actions={
+                  <>
+                    {syncLabel ? (
+                      <span className="text-muted-foreground text-xs tabular-nums">
+                        {syncLabel}
+                      </span>
+                    ) : null}
+                    <Select value={chainSlug} onValueChange={selectChain}>
+                      <SelectTrigger aria-label="Chain" className="w-[150px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent position="popper" sideOffset={4}>
+                        {chains.map((option) => (
+                          <SelectItem key={option.slug} value={option.slug}>
+                            {option.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Check balances"
+                      aria-busy={balanceLoading}
+                      disabled={balanceLoading || !uniqueAddressCsv}
+                      onClick={() => void runRefresh(uniqueAddressCsv.split(','))}
+                    >
+                      <RefreshCw className={cn(balanceLoading && 'animate-spin')} />
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="icon-sm"
+                      aria-label={`Delete folder ${activeFolder.name}`}
+                      disabled={importing || deleting}
+                      onClick={(event) => {
+                        if (event.detail > 1) {
+                          return
+                        }
+                        setConfirmTarget({
+                          kind: 'folder',
+                          name: activeFolder.name,
+                          count: activeFolder.wallets.length,
+                        })
+                      }}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </>
+                }
+              />
 
               {visibleBalanceError ? (
                 <p
@@ -643,18 +698,18 @@ export function WalletProfilesPage() {
 
               <div ref={tableRef} className="min-h-0 flex-1">
                 <Table aria-label={`Wallets in ${activeFolder.name}`} className="table-fixed">
-                  <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted [&_th]:h-8">
+                  <TableHeader className="[&_tr]:bg-muted [&_tr]:hover:bg-muted">
                     <TableRow>
-                      <TableHead className="text-muted-foreground w-[30%] px-3 text-xs font-medium">
+                      <TableHead className="w-[30%]">
                         Wallet
                       </TableHead>
-                      <TableHead className="text-muted-foreground w-auto px-3 text-xs font-medium">
+                      <TableHead className="w-auto">
                         Address
                       </TableHead>
-                      <TableHead className="text-muted-foreground w-[96px] px-3 text-right text-xs font-medium">
+                      <TableHead className="w-[96px] text-right">
                         Balance
                       </TableHead>
-                      <TableHead className="w-[48px] px-3">
+                      <TableHead className="w-[168px] text-right">
                         <span className="sr-only">Actions</span>
                       </TableHead>
                     </TableRow>
@@ -666,14 +721,14 @@ export function WalletProfilesPage() {
                           colSpan={4}
                           className="text-muted-foreground h-24 text-center"
                         >
-                          No wallets in this folder yet.
+                          {`No wallets in ${activeFolder.name}`}
                         </TableCell>
                       </TableRow>
                     ) : (
                       activeFolder.wallets.map((wallet) => (
                         <TableRow
                           key={wallet.id}
-                          className="h-11 hover:bg-transparent"
+                          className="velox-intent-surface h-11 hover:bg-transparent"
                         >
                           <TableCell className="px-3 text-[13px] font-medium">
                             <span className="block truncate" title={wallet.label}>
@@ -693,25 +748,37 @@ export function WalletProfilesPage() {
                                   activeChain.currency.symbol
                                 )}
                           </TableCell>
-                          <TableCell className="px-3">
-                            <Button
-                              data-wallet-remove
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Remove ${wallet.label}`}
-                              onClick={(event) => {
-                                if (event.detail > 1) {
-                                  return
-                                }
-                                setConfirmTarget({
-                                  kind: 'wallet',
-                                  id: wallet.id,
-                                  label: wallet.label,
-                                })
-                              }}
-                            >
-                              <Trash2 />
-                            </Button>
+                          <TableCell className="w-[168px] px-3">
+                            <IntentActions className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                className="w-[60px]"
+                                aria-label={`Copy address for ${wallet.label}`}
+                                onClick={() => copyAddress(wallet)}
+                              >
+                                {copiedId === wallet.id ? 'Copied' : 'Copy'}
+                              </Button>
+                              <Button
+                                data-wallet-remove
+                                variant="ghost"
+                                size="xs"
+                                className="w-[72px] text-destructive"
+                                aria-label={`Remove ${wallet.label}`}
+                                onClick={(event) => {
+                                  if (event.detail > 1) {
+                                    return
+                                  }
+                                  setConfirmTarget({
+                                    kind: 'wallet',
+                                    id: wallet.id,
+                                    label: wallet.label,
+                                  })
+                                }}
+                              >
+                                Remove
+                              </Button>
+                            </IntentActions>
                           </TableCell>
                         </TableRow>
                       ))
@@ -721,7 +788,7 @@ export function WalletProfilesPage() {
               </div>
 
               <form
-                className="flex shrink-0 flex-col gap-2 border-t px-4 py-3"
+                className="flex shrink-0 flex-col gap-3 border-t p-4"
                 onSubmit={(event) => {
                   event.preventDefault()
                   if (errors.length > 0) {
@@ -747,24 +814,39 @@ export function WalletProfilesPage() {
                   }}
                   rows={3}
                   readOnly={importing}
+                  spellCheck={false}
+                  autoComplete="off"
                   placeholder={'Main Burners 03,<private key>\nBurner 04,<private key>'}
                   aria-describedby="wallet-import-hint"
                   aria-invalid={showErrors}
-                  className="max-h-[200px] resize-none font-mono"
+                  className={cn(
+                    'max-h-[200px] resize-none font-mono',
+                    showErrors && 'border-destructive',
+                    !showKeys && '[-webkit-text-security:disc]'
+                  )}
                 />
+                <p
+                  id="wallet-import-hint"
+                  role="status"
+                  className={cn(
+                    'min-h-4 text-xs break-words',
+                    showErrors ? 'text-destructive' : 'text-muted-foreground'
+                  )}
+                >
+                  {importHint}
+                </p>
                 <div className="flex items-center justify-between gap-3">
-                  <p
-                    id="wallet-import-hint"
-                    role="status"
-                    className={cn(
-                      'text-xs',
-                      showErrors
-                        ? 'text-destructive'
-                        : 'text-muted-foreground'
-                    )}
+                  <label
+                    htmlFor="show-private-keys"
+                    className="flex items-center gap-2 text-xs font-medium"
                   >
-                    {importHint}
-                  </p>
+                    <Switch
+                      id="show-private-keys"
+                      checked={showKeys}
+                      onCheckedChange={setShowKeys}
+                    />
+                    Show private keys
+                  </label>
                   <Button
                     type="submit"
                     disabled={!importText.trim() || importing || deleting}

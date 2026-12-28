@@ -1,4 +1,6 @@
-import { ScrollText } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Copy, ScrollText } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Popover,
@@ -8,6 +10,8 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { writeClipboardText } from '@/lib/clipboard/clipboard'
+
 export function ExecutionLogPopover({
   label,
   address,
@@ -17,17 +21,28 @@ export function ExecutionLogPopover({
   address: string
   error: string
 }) {
+  const [copied, setCopied] = useState(false)
+
+  function copyError() {
+    void writeClipboardText(error).then(
+      () => {
+        setCopied(true)
+        toast.success('Error copied')
+      },
+      () => toast.error('Could not copy the error')
+    )
+  }
+
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button
-          variant="link"
-          size="xs"
-          className="text-muted-foreground hover:text-foreground ml-2 h-auto p-0 align-baseline"
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground hover:text-foreground"
           aria-label={`Show execution log for ${address}`}
         >
-          <ScrollText data-icon="inline-start" />
-          Logs
+          <ScrollText />
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -51,6 +66,16 @@ export function ExecutionLogPopover({
           <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
             {error}
           </p>
+        </div>
+        <div className="flex justify-end border-t pt-2.5">
+          <Button variant="outline" size="xs" onClick={copyError}>
+            {copied ? (
+              <Check data-icon="inline-start" />
+            ) : (
+              <Copy data-icon="inline-start" />
+            )}
+            {copied ? 'Copied' : 'Copy error'}
+          </Button>
         </div>
       </PopoverContent>
     </Popover>

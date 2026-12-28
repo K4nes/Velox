@@ -10,6 +10,7 @@ import {
   walletFolder,
 } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
+import { holdButton } from '../support/hold'
 import { holdingsFixture } from '../support/fixtures/holdings'
 import { collectionOfferFixture, offerFulfillmentFixture } from '../support/fixtures/offers'
 import type { CollectionOfferFixture } from '../support/fixtures/offers'
@@ -128,11 +129,11 @@ test('a five-unit token fills a five-unit bid in one sale', async ({
   })
   await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
 
-  const accept = screen.getByRole('button', { name: 'Accept 1 offer' })
+  const accept = screen.getByRole('button', { name: 'Hold to accept 1 offer' })
   await expect(accept).toBeEnabled()
   // The rail prices the planned units, not one unit: 5 × 0.1 gross, 5 × 0.01 fee.
   await expect(screen.getByText('-0.05 ETH')).toBeVisible()
-  await accept.click()
+  await holdButton(browser, accept)
 
   await expect(screen.getByText(/^1 of 1 sold · 0\.45 ETH$/)).toBeVisible()
   const soldRow = screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ })
@@ -216,7 +217,10 @@ test('a two-unit bid fills two of five and leaves the rest sellable', async ({
     name: `Select token #${TOKEN_ID}`,
   })
   await box.check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' }),
+  )
 
   await expect(screen.getByText(/^2 of 5 sold/)).toBeVisible()
   await expect(box).toBeEnabled()
@@ -286,7 +290,10 @@ test('an offer on an unknown protocol never reaches an approval', async ({
     folder: folder.name,
   })
   await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' }),
+  )
 
   await expect(
     browser.locator('span[title*="Unsupported Seaport contract"]'),

@@ -1,5 +1,7 @@
 import { test } from '@e2e-dev/web'
+import type { Browser, WebApp } from '@e2e-dev/web'
 import { expect } from 'e2e'
+import type { Screen } from 'e2e'
 import { mintWallets, openseaConnection, walletFolder } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
 import { holdingsFixture, holdingsSpread } from '../support/fixtures/holdings'
@@ -100,9 +102,9 @@ test('a scan fills the inventory and the owned count', async ({
   await expect(row).toContainText('#1')
 
   const totalOwned = browser.locator(
-    'xpath=//dt[normalize-space(.)="Total owned"]/following-sibling::dd/span[1]',
+    'xpath=//dt[normalize-space(.)="Owned"]/following-sibling::dd',
   )
-  await expect(totalOwned).toHaveText('16')
+  await expect(totalOwned).toHaveText(/^16/)
 
   await expect(screen.getByText(/could not be ranked/)).toHaveCount(0)
 
@@ -246,7 +248,7 @@ test('page state survives a round trip through another page', async ({
   await screen
     .getByLabel(READ_COLLECTION_LABEL, { exact: true })
     .fill(SECOND_SLUG)
-  await screen.getByRole('button', { name: 'Scan portfolio' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect(
     screen.getByRole('row').filter({ hasText: /Second #42/ }),
   ).toBeVisible()
@@ -303,8 +305,87 @@ test('a Scatter collection URL is refused without a provider request', async ({
     .getByLabel(READ_COLLECTION_LABEL, { exact: true })
     .fill(`https://scatter.art/c/${SCATTER_SLUG}/42`)
   await expect(screen.getByText(SCATTER_REFUSAL)).toHaveCount(0)
-  await screen.getByRole('button', { name: 'Scan portfolio' }).click()
+  await screen.getByRole('button', { name: 'Check' }).click()
   await expect(refusal).toBeVisible()
 
   expect(collection.count).toBe(0)
+})
+
+async function openBulkSellHandoff(options: {
+  app: WebApp
+  browser: Browser
+  screen: Screen
+}): Promise<void> {
+  const { app, browser, screen } = options
+  const folder = walletFolder('Portfolio Handoff')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await mockCollection(browser, {
+    slug: SLUG,
+    body: collectionFixture({
+      slug: SLUG,
+      name: 'Mock Collection',
+      contract: CONTRACT,
+    }),
+  })
+  await mockHoldings(browser, {
+    chain: 'robinhood',
+    address: wallet.address,
+    body: holdingsFixture([
+      { contract: CONTRACT, identifier: '1', name: 'Mock #1' },
+    ]),
+  })
+  await mockRarityBatch(browser, {
+    body: { nfts: [{ identifier: '1', rarity: { rank: 5 } }] },
+  })
+  await browser.route(
+    new RegExp(`/api/v2/collections/${SLUG}/stats$`),
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        json: { total: { floor_price: 0.5, floor_price_symbol: 'ETH' } },
+      })
+    },
+  )
+  await mockPrice(browser, { price: 2_000 })
+
+  await app.open('/portfolio')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [openseaConnection('deterministic-key')],
+  })
+  await app.open('/portfolio')
+
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'portfolio',
+    collection: SLUG,
+    folder: folder.name,
+  })
+  await expect(
+    screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ }),
+  ).toHaveCount(1)
+
+  await screen.getByRole('checkbox', { name: 'Select token #1' }).click()
+  await screen.getByRole('button', { name: 'Bulk sell' }).click()
+}
+
+test('Bulk sell opens the bulk sell page', async ({ app, browser, screen }) => {
+  await openBulkSellHandoff({ app, browser, screen })
+  await expect(browser).toHaveURL('/bulk-sell')
+})
+
+test('Bulk sell pre-fills the collection URL', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await openBulkSellHandoff({ app, browser, screen })
+  await browser.waitForURL('/bulk-sell')
+  await expect(
+    screen.getByLabel(READ_COLLECTION_LABEL, { exact: true }),
+  ).toHaveValue(SLUG)
 })

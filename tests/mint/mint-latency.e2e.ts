@@ -330,7 +330,7 @@ async function checkOnce(screen: Screen): Promise<void> {
 }
 
 async function armMockStage(screen: Screen): Promise<number> {
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Public' }).click()
   await expect(screen.getByLabel('Quantity')).toHaveValue('2')
   await screen.getByLabel('Quantity').fill('1')
@@ -340,7 +340,7 @@ async function armMockStage(screen: Screen): Promise<number> {
   await screen.getByLabel('Priority Fee (Gwei)').fill('0.1')
 
   const armedAt = Date.now()
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Mint opens in')).toBeVisible({
     timeout: 10_000,
   })

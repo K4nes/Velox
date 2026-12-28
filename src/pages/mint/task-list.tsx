@@ -1,8 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
-import type { KeyboardEvent } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { WheelEvent } from 'react'
+import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { IntentActions, IntentSurface } from '@/components/motion/intent-surface'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
+import { Spinner } from '@/components/ui/spinner'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import type { TaskListItem, TaskStatus } from '@/lib/mint/mint-task'
 
@@ -15,12 +18,6 @@ type TaskListProps = {
   onAdd: () => void
 }
 
-const STATUS_DOT: Record<TaskStatus, string> = {
-  idle: 'bg-muted-foreground',
-  running: 'bg-success',
-  failed: 'bg-destructive',
-}
-
 const STATUS_LABEL: Record<TaskStatus, string> = {
   idle: 'not running',
   running: 'running',
@@ -28,10 +25,11 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
 }
 
 export function TaskList({ items, activeId, busyIds, onSelect, onClose, onAdd }: TaskListProps) {
-  const listRef = useRef<HTMLUListElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const addRef = useRef<HTMLButtonElement>(null)
   const pendingFocus = useRef<number | 'last' | null>(null)
   const focused = useRef<{ id: string; index: number } | null>(null)
+  const [scrollState, setScrollState] = useState({ left: false, right: false })
 
   const rows = useMemo(
     () =>
@@ -41,6 +39,34 @@ export function TaskList({ items, activeId, busyIds, onSelect, onClose, onAdd }:
       })),
     [items]
   )
+  const busyCount = items.filter((item) => busyIds?.includes(item.id)).length
+
+  const updateScrollState = useCallback(() => {
+    const el = listRef.current
+    if (!el) return
+    const left = el.scrollLeft > 1
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setScrollState((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    )
+  }, [])
+
+  useEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    updateScrollState()
+    const observer = new ResizeObserver(updateScrollState)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [rows.length, updateScrollState])
+
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    const activeButton = el.querySelector<HTMLButtonElement>('[data-state="active"]')
+    activeButton?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    updateScrollState()
+  }, [activeId, rows.length, updateScrollState])
 
   useLayoutEffect(() => {
     const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-task-select]')
@@ -54,7 +80,7 @@ export function TaskList({ items, activeId, busyIds, onSelect, onClose, onAdd }:
         return
       }
       row.focus()
-      row.scrollIntoView({ block: 'nearest' })
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
 
     const target = pendingFocus.current
@@ -77,107 +103,138 @@ export function TaskList({ items, activeId, busyIds, onSelect, onClose, onAdd }:
     onClose(rows[index].item.id)
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLUListElement>) {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    const buttons = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-task-select]')
-    )
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (index === -1) return
-    const next = buttons[index + (event.key === 'ArrowDown' ? 1 : -1)]
-    if (!next) return
-    event.preventDefault()
-    next.focus()
+  function scrollTabs(direction: -1 | 1) {
+    const el = listRef.current
+    if (!el) return
+    const step = Math.max(180, Math.floor(el.clientWidth * 0.6))
+    el.scrollBy({ left: direction * step, behavior: 'smooth' })
   }
 
+  function handleWheel(event: WheelEvent<HTMLDivElement>) {
+    const el = listRef.current
+    if (!el || el.scrollWidth <= el.clientWidth) return
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      event.preventDefault()
+      el.scrollLeft += event.deltaY
+    }
+  }
+
+  const hasOverflow = scrollState.left || scrollState.right
+
   return (
-    <Card className="min-h-0 gap-0 py-0">
+    <Card className="shrink-0 flex-row items-center gap-2 px-4 py-2">
       <h2 className="sr-only">Tasks</h2>
 
-      <div className="shrink-0 p-3">
-        <button
-          ref={addRef}
-          type="button"
-          onClick={() => {
-            pendingFocus.current = 'last'
-            onAdd()
-          }}
-          aria-label="New task"
-          className={cn(
-            'border-input hover:bg-muted/60 grid h-8 w-full place-items-center rounded-lg border transition-colors',
-            'focus-visible:ring-ring/50 focus-visible:ring-[1px] focus-visible:outline-none'
-          )}
+      <Tabs
+        value={activeId ?? undefined}
+        onValueChange={onSelect}
+        className="min-w-0 flex-1"
+      >
+        <TabsList
+          ref={listRef}
+          onScroll={updateScrollState}
+          onWheel={handleWheel}
+          className="h-8 w-full justify-start gap-1.5 overflow-x-auto overflow-y-hidden bg-transparent p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          <Plus className="size-4" />
-        </button>
-      </div>
+          {rows.map(({ item, position }, index) => {
+            const selected = item.id === activeId
+            const busy = busyIds?.includes(item.id) ?? false
+            const status = busy ? 'running' : item.status
+            return (
+              <IntentSurface
+                key={item.id}
+                active={selected}
+                className="relative inline-flex h-full shrink-0 items-center"
+              >
+                <TabsTrigger
+                  value={item.id}
+                  data-task-select
+                  data-task-id={item.id}
+                  aria-keyshortcuts="Delete"
+                  onFocus={() => {
+                    focused.current = { id: item.id, index }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Delete') return
+                    if (busyIds?.includes(item.id)) return
+                    event.preventDefault()
+                    closeAt(index)
+                  }}
+                  className="bg-muted/50 border-border/60 h-8 max-w-[200px] flex-none gap-1.5 rounded-lg border px-3 pr-7 text-xs font-medium text-muted-foreground after:hidden hover:bg-muted hover:text-foreground data-active:border-foreground/25 data-active:bg-background data-active:text-foreground data-active:shadow-xs dark:data-active:border-foreground/25 dark:data-active:bg-background"
+                >
+                  {busy ? (
+                    <Spinner aria-hidden className="size-3 shrink-0" />
+                  ) : null}
+                  <span className="truncate" title={item.label}>
+                    {item.label}
+                  </span>
+                  <span className="sr-only">{position}</span>
+                  <span className="sr-only">{STATUS_LABEL[status]}</span>
+                </TabsTrigger>
+                <IntentActions className="absolute top-1/2 right-1 -translate-y-1/2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => closeAt(index)}
+                    disabled={busy}
+                    aria-label={`Close ${item.label}${position}`}
+                    className="text-muted-foreground hover:bg-destructive/15 hover:text-destructive size-5 rounded-md"
+                  >
+                    <X />
+                  </Button>
+                </IntentActions>
+              </IntentSurface>
+            )
+          })}
+        </TabsList>
+      </Tabs>
+
+      {hasOverflow ? (
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={() => scrollTabs(-1)}
+            disabled={!scrollState.left}
+            aria-label="Scroll tasks left"
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={() => scrollTabs(1)}
+            disabled={!scrollState.right}
+            aria-label="Scroll tasks right"
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      ) : null}
+
+      <Button
+        ref={addRef}
+        type="button"
+        variant="secondary"
+        size="sm"
+        onClick={() => {
+          pendingFocus.current = 'last'
+          onAdd()
+        }}
+        aria-label="New task"
+        className="h-8 rounded-lg px-2.5 text-xs"
+      >
+        <Plus />
+        New task
+      </Button>
 
       <p role="status" className="sr-only">
         {items.length === 1 ? '1 task' : `${items.length} tasks`}
+        {busyCount > 0 ? ` · ${busyCount} running` : ''}
       </p>
-
-      <ul
-        ref={listRef}
-        onKeyDown={handleKeyDown}
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
-      >
-        {rows.map(({ item, position }, index) => {
-          const selected = item.id === activeId
-          const busy = busyIds?.includes(item.id) ?? false
-          const status = busy ? 'running' : item.status
-          return (
-            <li key={item.id} className="group/task relative">
-              <button
-                type="button"
-                data-task-select
-                data-task-id={item.id}
-                aria-keyshortcuts="Delete"
-                onClick={() => onSelect(item.id)}
-                onFocus={() => {
-                  focused.current = { id: item.id, index }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Delete') return
-                  if (busyIds?.includes(item.id)) return
-                  event.preventDefault()
-                  closeAt(index)
-                }}
-                aria-current={selected ? 'true' : undefined}
-                className={cn(
-                  'flex w-full items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-left text-sm transition-colors',
-                  'focus-visible:ring-ring/50 focus-visible:ring-[1px] focus-visible:outline-none',
-                  selected
-                    ? 'bg-accent text-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT[status])}
-                />
-                <span className="truncate" title={item.label}>
-                  {item.label}
-                </span>
-                <span className="sr-only">{position}</span>
-                <span className="sr-only">{STATUS_LABEL[status]}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => closeAt(index)}
-                disabled={busy}
-                aria-label={`Close ${item.label}${position}`}
-                className={cn(
-                  'text-muted-foreground hover:bg-destructive/10 hover:text-destructive absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded transition',
-                  'opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 focus-visible:ring-ring/50 focus-visible:ring-[1px] focus-visible:outline-none',
-                  'disabled:pointer-events-none disabled:opacity-40'
-                )}
-              >
-                <X className="size-3" />
-              </button>
-            </li>
-          )
-        })}
-      </ul>
     </Card>
   )
 }

@@ -56,10 +56,10 @@ test('an armed mint fires after the operator leaves the mint page', async ({
     timeout: 60_000,
   })
 
-  await screen.getByLabel('Mint Stage').click()
+  await screen.getByLabel('Stage').click()
   await screen.getByRole('option', { name: 'Public' }).click()
   await pinMintGas(screen)
-  await screen.getByRole('button', { name: 'Start Mint' }).click()
+  await screen.getByRole('button', { name: 'Start mint' }).click()
   await expect(screen.getByText('Mint opens in')).toBeVisible({
     timeout: 10_000,
   })

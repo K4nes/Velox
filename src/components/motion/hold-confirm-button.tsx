@@ -3,13 +3,29 @@ import {
   useEffect,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
 } from 'react'
 import { cn } from 'cn'
 
-type HoldConfirmButtonProps = {
+type HoldConfirmButtonProps = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  | 'children'
+  | 'className'
+  | 'disabled'
+  | 'onBlur'
+  | 'onConfirm'
+  | 'onKeyDown'
+  | 'onKeyUp'
+  | 'onPointerCancel'
+  | 'onPointerDown'
+  | 'onPointerMove'
+  | 'onPointerUp'
+  | 'style'
+  | 'type'
+> & {
   label: string
   confirmLabel?: string
   icon?: ReactNode
@@ -17,16 +33,19 @@ type HoldConfirmButtonProps = {
   disabled?: boolean
   onConfirm: () => void
   className?: string
+  ariaLabel?: string
 }
 
 export function HoldConfirmButton({
   label,
   confirmLabel,
   icon,
-  durationMs = 1600,
+  durationMs = 1200,
   disabled = false,
   onConfirm,
   className,
+  ariaLabel,
+  ...rest
 }: HoldConfirmButtonProps) {
   const [holding, setHolding] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
@@ -41,6 +60,11 @@ export function HoldConfirmButton({
     }
     setHolding(false)
   }, [])
+
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- a disabled button drops pointerup, so the hold must reset here.
+    if (disabled) cancelHold()
+  }, [cancelHold, disabled])
 
   useEffect(() => {
     return () => {
@@ -85,8 +109,10 @@ export function HoldConfirmButton({
   return (
     <button
       ref={buttonRef}
+      {...rest}
       type="button"
       disabled={disabled}
+      aria-label={ariaLabel}
       data-holding={holding ? 'true' : 'false'}
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -108,7 +134,7 @@ export function HoldConfirmButton({
       onBlur={cancelHold}
       style={{ '--hold-duration': `${durationMs}ms` } as CSSProperties}
       className={cn(
-        'velox-hold-button velox-pressable relative inline-flex h-12 select-none items-center justify-center overflow-hidden rounded-[12px] bg-secondary px-6 text-[14px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
+        'velox-hold-button velox-pressable relative inline-flex h-10 w-full select-none items-center justify-center overflow-hidden rounded-[var(--radius-md)] border border-border bg-secondary px-4 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
         className,
       )}
     >

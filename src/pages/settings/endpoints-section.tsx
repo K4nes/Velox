@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { chainBySlug, chains } from '@/config/chains'
+import { IntentActions, IntentSurface } from '@/components/motion/intent-surface'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -59,6 +60,21 @@ export function EndpointsSection({
     setOpen(false)
   }
 
+  function move(from: number, to: number) {
+    if (from === to || to < 0 || to >= endpoints.length) {
+      return
+    }
+    onPatch((list) => {
+      if (to < 0 || to >= list.length) {
+        return list
+      }
+      const next = [...list]
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      return next
+    })
+  }
+
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
@@ -71,18 +87,18 @@ export function EndpointsSection({
           No endpoints yet. Add one per chain you use.
         </p>
       ) : (
-        <div className="divide-y rounded-lg border">
-          {endpoints.map((endpoint) => {
+        <div className="divide-y overflow-hidden rounded-lg border">
+          {endpoints.map((endpoint, index) => {
             const label = chainBySlug(endpoint.chain)?.name ?? endpoint.chain
             const needsKey = endpointAcceptsKey(endpoint, provider) && !hasKey
             const template = endpointTemplate(provider, endpoint.chain)
 
             return (
-              <div
+              <IntentSurface
                 key={endpoint.id}
-                className="flex h-11 items-center gap-2 px-2"
+                className="velox-intent-surface flex h-11 items-center gap-2 px-2"
               >
-                <span className="w-24 shrink-0 truncate text-[11px] font-medium">
+                <span className="w-[140px] shrink-0 truncate text-[11px] font-medium">
                   {label}
                 </span>
                 <span
@@ -114,7 +130,35 @@ export function EndpointsSection({
                   </TooltipTrigger>
                   <TooltipContent>Remove endpoint</TooltipContent>
                 </Tooltip>
-              </div>
+                <IntentActions className="flex shrink-0 items-center gap-0.5">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Move ${label} endpoint up`}
+                    title={`Move ${label} endpoint up`}
+                    disabled={index === 0}
+                    onClick={() => move(index, index - 1)}
+                    className="text-muted-foreground"
+                  >
+                    <span aria-hidden className="text-[13px] leading-none">
+                      ↑
+                    </span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Move ${label} endpoint down`}
+                    title={`Move ${label} endpoint down`}
+                    disabled={index === endpoints.length - 1}
+                    onClick={() => move(index, index + 1)}
+                    className="text-muted-foreground"
+                  >
+                    <span aria-hidden className="text-[13px] leading-none">
+                      ↓
+                    </span>
+                  </Button>
+                </IntentActions>
+              </IntentSurface>
             )
           })}
         </div>
@@ -196,12 +240,16 @@ function EndpointLatency({ endpoint, needsKey, busy }: EndpointLatencyProps) {
     )
   }
 
+  const timeout = /tim(?:ed)?\s*out|no answer/i.test(probe.error)
   return (
-    <span
-      title={`${probe.error} (checked ${new Date(probe.at).toLocaleString()})`}
-      className="w-20 shrink-0 text-right font-mono text-[11px] text-destructive"
-    >
-      Failed
+    <span className="flex w-20 shrink-0 justify-end">
+      <Badge
+        variant="destructive"
+        title={`${probe.error} (checked ${new Date(probe.at).toLocaleString()})`}
+        className="shrink-0 text-[11px]"
+      >
+        {timeout ? 'Timeout' : 'Failed'}
+      </Badge>
     </span>
   )
 }

@@ -1,136 +1,141 @@
-import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Bookmark } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { CollectionScanBar } from '@/components/collection-scan-bar'
 import { EmptyState } from '@/components/empty-state'
+import { PanelHeader } from '@/components/panel-header'
 import {
   EligibilityResultSummary,
   EligibilityResultTable,
 } from './eligibility-result-table'
 import { SnapshotCard, SnapshotDetail } from './snapshot-card'
-import { WalletSelect } from '@/components/wallet-select'
 import { useEligibilityCheck } from '@/hooks/scan/use-eligibility-check'
 import { mintEligibilityStore } from '@/pages/mint/store'
 import { useSnapshotLibrary } from '@/hooks/data/use-snapshot-library'
 import { useWalletGroups } from '@/hooks/data/use-wallets'
+import { createHandoffState } from '@/lib/navigation/handoff'
+import type { EligibilityRow } from '@/lib/opensea/eligibility'
 
 export function MintEligibilityPage() {
+  const navigate = useNavigate()
   const library = useSnapshotLibrary()
   const check = useEligibilityCheck(
     mintEligibilityStore,
     library.clearSaveError
   )
   const { groups, error: walletsError } = useWalletGroups()
-  const selectedSnapshot = library.selectedSnapshot
-  const gridRef = useRef<HTMLDivElement>(null)
-  const restoreFocusId = useRef<string | null>(null)
+  const activeSnapshot = library.selectedSnapshot ?? library.snapshots[0] ?? null
 
-  useEffect(() => {
-    const id = restoreFocusId.current
-    if (selectedSnapshot || !id) return
-    restoreFocusId.current = null
-    gridRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-snapshot-id="${id}"]`)
-      ?.focus()
-  }, [selectedSnapshot])
+  const eligibleWalletIds = (rows: EligibilityRow[]) =>
+    rows
+      .filter((row) => row.stages.some((stage) => stage.eligible))
+      .map((row) => row.walletId)
+  const checkEligibleIds = check.checked
+    ? eligibleWalletIds(check.checked.rows)
+    : []
+  const checkTotal = check.checked?.rows.length ?? 0
+  const snapshotEligibleIds = activeSnapshot
+    ? eligibleWalletIds(activeSnapshot.rows)
+    : []
+
+  function sendToMint(collectionInput: string, walletIds: string[]) {
+    if (!collectionInput || walletIds.length === 0) return
+    navigate('/mint/tasks', {
+      state: createHandoffState({
+        kind: 'mint-tasks',
+        collectionInput,
+        walletIds,
+      }),
+    })
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-6">
       <Tabs defaultValue="check" className="flex flex-1 flex-col gap-4">
-        <TabsList className="w-fit">
-          <TabsTrigger value="check" className="focus-visible:ring-[1px]">
-            Check Eligible
+        <TabsList className="w-[248px]">
+          <TabsTrigger value="check" className="flex-1">
+            Eligibility
           </TabsTrigger>
-          <TabsTrigger value="snapshot" className="focus-visible:ring-[1px]">
-            Snapshot
+          <TabsTrigger value="snapshot" className="flex-1">
+            Snapshots
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="check" className="flex flex-1 flex-col gap-4">
-          <Card className="gap-3 p-4 lg:flex-row lg:items-end">
-            <div className="flex flex-1 flex-col gap-1.5">
-              <label
-                htmlFor="eligibility-collection-url"
-                className="text-xs font-medium"
-              >
-                Collection URL or slug (OpenSea / Scatter)
-              </label>
-              <Input
-                id="eligibility-collection-url"
-                placeholder="https://opensea.io/collection/… or https://scatter.art/…"
-                disabled={check.running}
-                value={check.url}
-                onChange={(event) => check.changeUrl(event.target.value)}
-              />
-            </div>
-            <div
-              className="flex flex-col gap-1.5 lg:w-[280px]"
-              role="group"
-              aria-labelledby="eligibility-wallet-label"
-            >
-              <span id="eligibility-wallet-label" className="text-xs font-medium">
-                Wallet
-              </span>
-              <WalletSelect
-                groups={groups}
-                selected={check.selectedWallets}
-                onSelectedChange={check.changeWallets}
-                disabled={check.running}
-                aria-labelledby="eligibility-wallet-label"
-                className="w-full"
-              />
-              {walletsError ? (
-                <p role="alert" className="text-destructive text-xs">
-                  Wallet list unavailable. {walletsError}
-                </p>
-              ) : null}
-            </div>
-            <Button
-              className="shrink-0"
-              onClick={() => void check.check()}
-              disabled={
-                check.running ||
-                check.selectedWallets.length === 0 ||
-                !check.url.trim()
-              }
-            >
-              {check.running ? <Spinner data-icon="inline-start" /> : null}
-              Check
-            </Button>
-          </Card>
+          <CollectionScanBar
+            inputId="eligibility-collection-url"
+            label="Collection URL or slug (OpenSea / Scatter)"
+            placeholder="https://opensea.io/collection/… or https://scatter.art/…"
+            url={check.url}
+            onUrlChange={check.changeUrl}
+            urlDisabled={check.running}
+            groups={groups}
+            selectedWallets={check.selectedWallets}
+            onWalletsChange={check.changeWallets}
+            walletsDisabled={check.running}
+            walletLabelId="eligibility-wallet-label"
+            walletError={walletsError}
+            actionLabel="Check"
+            actionDisabled={
+              check.running ||
+              check.selectedWallets.length === 0 ||
+              !check.url.trim()
+            }
+            busy={check.running}
+            onAction={() => void check.check()}
+          />
           <Card className="flex flex-1 flex-col gap-0 overflow-hidden py-0">
-            <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4">
-              <div className="flex min-w-0 items-center gap-2">
-                {check.checked ? (
+            <PanelHeader
+              title={
+                check.checked ? (
                   <EligibilityResultSummary
                     name={check.checked.drop.name}
                     imageUrl={check.checked.imageUrl}
                     marketplace={check.checked.marketplace}
                     chain={check.checked.chainName}
                   />
-                ) : null}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {library.saveError ? (
-                  <span className="text-destructive text-xs">
-                    {library.saveError}
-                  </span>
-                ) : null}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (check.checked) void library.save(check.checked)
-                  }}
-                  disabled={!check.checked || library.saving}
-                >
-                  {library.saving ? 'Saving…' : 'Save snapshot'}
-                </Button>
-              </div>
-            </div>
+                ) : (
+                  'Results'
+                )
+              }
+              badge={
+                check.checked ? (
+                  <Badge variant="secondary" className="shrink-0">
+                    {checkEligibleIds.length} of {checkTotal}
+                  </Badge>
+                ) : undefined
+              }
+              actions={
+                <>
+                  {library.saveError ? (
+                    <span className="text-destructive text-xs">
+                      {library.saveError}
+                    </span>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (check.checked) void library.save(check.checked)
+                    }}
+                    disabled={!check.checked || library.saving}
+                  >
+                    {library.saving ? 'Saving…' : 'Save snapshot'}
+                  </Button>
+                  <Button
+                    variant="default"
+                    disabled={checkEligibleIds.length === 0}
+                    onClick={() =>
+                      sendToMint(check.url.trim(), checkEligibleIds)
+                    }
+                  >
+                    Send {checkEligibleIds.length} to Mint
+                  </Button>
+                </>
+              }
+            />
             <EligibilityResultTable
               state={check.tableState}
               stageColumns={check.checked?.stageColumns ?? []}
@@ -146,45 +151,49 @@ export function MintEligibilityPage() {
           ) : (
             <>
               {library.deleteError ? (
-                <p className="text-destructive text-xs">{library.deleteError}</p>
+                <p role="alert" className="text-destructive text-xs">
+                  {library.deleteError}
+                </p>
               ) : null}
               {library.snapshots.length === 0 ? (
                 <EmptyState
                   icon={Bookmark}
                   title="No snapshots yet"
-                  description="Run a check, then save it from the Check Eligible tab."
-                />
-              ) : selectedSnapshot ? (
-                <SnapshotDetail
-                  snapshot={selectedSnapshot}
-                  onBack={() => {
-                    restoreFocusId.current = selectedSnapshot.id
-                    library.setSelectedSnapshotId(null)
-                  }}
-                  onRefresh={() => void library.refresh(selectedSnapshot)}
-                  refreshing={library.refreshingId === selectedSnapshot.id}
-                  busy={library.refreshingId !== null}
-                  refreshError={
-                    library.refreshError?.id === selectedSnapshot.id
-                      ? library.refreshError.message
-                      : null
-                  }
+                  description="Run a check, then save it from the Eligibility tab."
                 />
               ) : (
-                <div
-                  ref={gridRef}
-                  className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-                >
-                  {library.snapshots.map((snapshot) => (
-                    <SnapshotCard
-                      key={snapshot.id}
-                      snapshot={snapshot}
-                      busy={library.deletingId !== null}
-                      deleting={library.deletingId === snapshot.id}
-                      onView={library.setSelectedSnapshotId}
-                      onDelete={(id) => void library.remove(id)}
+                <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+                  <div className="grid min-w-0 flex-1 content-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {library.snapshots.map((snapshot) => (
+                      <SnapshotCard
+                        key={snapshot.id}
+                        snapshot={snapshot}
+                        selected={activeSnapshot?.id === snapshot.id}
+                        onSelect={library.setSelectedSnapshotId}
+                      />
+                    ))}
+                  </div>
+                  {activeSnapshot ? (
+                    <SnapshotDetail
+                      snapshot={activeSnapshot}
+                      onRefresh={() => void library.refresh(activeSnapshot)}
+                      onSend={() =>
+                        sendToMint(activeSnapshot.slug, snapshotEligibleIds)
+                      }
+                      onDelete={() => void library.remove(activeSnapshot.id)}
+                      refreshing={library.refreshingId === activeSnapshot.id}
+                      busy={
+                        library.refreshingId !== null ||
+                        library.deletingId !== null
+                      }
+                      deleting={library.deletingId === activeSnapshot.id}
+                      refreshError={
+                        library.refreshError?.id === activeSnapshot.id
+                          ? library.refreshError.message
+                          : null
+                      }
                     />
-                  ))}
+                  ) : null}
                 </div>
               )}
             </>
