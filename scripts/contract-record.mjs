@@ -12,6 +12,92 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
 
 const NATIVE_CURRENCY = '0x0000000000000000000000000000000000000000'
+const PLACEHOLDER_ADDRESS = '0x0000000000000000000000000000000000000001'
+
+async function openseaCollectionAsset(base, slug, headers) {
+  const collection = await fetchJson(
+    `${base}/collections/${encodeURIComponent(slug)}`,
+    { headers }
+  )
+  const primary = Array.isArray(collection?.contracts)
+    ? collection.contracts[0]
+    : undefined
+  const contract = primary?.address
+  const chain = primary?.chain
+  if (typeof contract !== 'string' || typeof chain !== 'string') {
+    fail(`${slug} has no primary contract or chain on OpenSea`)
+  }
+
+  let tokenId = flag('token-id')
+  if (tokenId === undefined || tokenId === '') {
+    const nfts = await fetchJson(
+      `${base}/collection/${encodeURIComponent(slug)}/nfts?limit=1`,
+      { headers }
+    )
+    tokenId = Array.isArray(nfts?.nfts) ? nfts.nfts[0]?.identifier : undefined
+  }
+  if (typeof tokenId !== 'string' || tokenId === '') {
+    fail(`${slug} has no NFT token id; pass --token-id <id>`)
+  }
+
+  const address = flag('address') || PLACEHOLDER_ADDRESS
+  return { chain, contract, tokenId, address }
+}
+
+async function offerFulfillmentRequest(base, slug, headers) {
+  const { contract, tokenId, address } = await openseaCollectionAsset(
+    base,
+    slug,
+    headers
+  )
+  const offers = await fetchJson(
+    `${base}/offers/collection/${encodeURIComponent(slug)}?limit=1`,
+    { headers }
+  )
+  const offer = Array.isArray(offers?.offers) ? offers.offers[0] : undefined
+  if (
+    typeof offer?.order_hash !== 'string' ||
+    typeof offer?.chain !== 'string' ||
+    typeof offer?.protocol_address !== 'string'
+  ) {
+    fail(`${slug} has no active collection offer on OpenSea`)
+  }
+  return {
+    offer: {
+      hash: offer.order_hash,
+      chain: offer.chain,
+      protocol_address: offer.protocol_address,
+    },
+    fulfiller: { address },
+    consideration: {
+      asset_contract_address: contract,
+      token_id: tokenId,
+    },
+    units_to_fill: 1,
+    include_optional_creator_fees: false,
+  }
+}
+
+async function listingActionsRequest(base, slug, headers) {
+  const { chain, contract, tokenId, address } = await openseaCollectionAsset(
+    base,
+    slug,
+    headers
+  )
+  return {
+    address,
+    items: [
+      {
+        chain,
+        contract,
+        token_id: tokenId,
+        quantity: 1,
+        price: { amount: '1', currency: 'ETH' },
+        end_time: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+    ],
+  }
+}
 
 // A mint build is a POST that names the collection, the chain and one list. The recorder
 // reads the collection and its lists the way the app does, so a recording cannot name a
@@ -40,6 +126,20 @@ const FAMILIES = {
     base: 'https://api.opensea.io/api/v2',
     auth: 'E2E_OPEN_SEA_KEY',
     path: (slug) => `/listings/collection/${encodeURIComponent(slug)}/all?limit=2`,
+  },
+  offerFulfillment: {
+    base: 'https://api.opensea.io/api/v2',
+    auth: 'E2E_OPEN_SEA_KEY',
+    path: () => '/offers/fulfillment_data',
+    method: 'POST',
+    request: offerFulfillmentRequest,
+  },
+  listingActions: {
+    base: 'https://api.opensea.io/api/v2',
+    auth: 'E2E_OPEN_SEA_KEY',
+    path: () => '/listings/actions',
+    method: 'POST',
+    request: listingActionsRequest,
   },
   scatterLists: {
     base: 'https://api.scatter.art/v1',
@@ -143,7 +243,8 @@ if (auth !== undefined) {
   headers['x-api-key'] = key
 }
 
-const requestBody = request === undefined ? undefined : await request(base, slug)
+const requestBody =
+  request === undefined ? undefined : await request(base, slug, headers)
 if (requestBody !== undefined) {
   headers['content-type'] = 'application/json'
 }

@@ -3,7 +3,11 @@ import type { Browser } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import type { App, Screen } from 'e2e'
 import { coinmarketcapConnection } from '../support/data'
-import { pnlRecordFixture } from '../support/fixtures/pnl'
+import {
+  PINNED_NOW,
+  pinBrowserDate,
+  pnlRecordFixture,
+} from '../support/fixtures/pnl'
 import { mockPrice } from '../support/price'
 import { READ_COLLECTION_LABEL } from '../support/scan'
 import { seedVelox } from '../support/seed'
@@ -19,9 +23,12 @@ test('a seeded PnL record renders on monthly and lifetime', async ({
   browser,
   screen,
 }) => {
+  await pinBrowserDate(browser)
   await app.open('/pnl/monthly')
   await seedVelox(browser, {
-    pnlRecords: [pnlRecordFixture({ name: 'Mock Collection' })],
+    pnlRecords: [
+      pnlRecordFixture({ name: 'Mock Collection', createdAt: PINNED_NOW }),
+    ],
   })
 
   await app.open('/pnl/monthly')
@@ -212,7 +219,7 @@ test('the monthly filters survive a round trip through another page', async ({
   browser,
   screen,
 }) => {
-  const now = new Date()
+  const now = new Date(PINNED_NOW)
   const monthTitle = now.toLocaleDateString('en-US', {
     month: 'long',
     year: 'numeric',
@@ -226,9 +233,12 @@ test('the monthly filters survive a round trip through another page', async ({
     day: 'numeric',
   }).format(now)
 
+  await pinBrowserDate(browser)
   await app.open('/pnl/monthly')
   await seedVelox(browser, {
-    pnlRecords: [pnlRecordFixture({ name: 'Mock Collection' })],
+    pnlRecords: [
+      pnlRecordFixture({ name: 'Mock Collection', createdAt: PINNED_NOW }),
+    ],
   })
   await app.open('/pnl/monthly')
 
@@ -280,9 +290,12 @@ test('the lifetime filters survive a round trip through another page', async ({
   browser,
   screen,
 }) => {
+  await pinBrowserDate(browser)
   await app.open('/pnl/lifetime')
   await seedVelox(browser, {
-    pnlRecords: [pnlRecordFixture({ name: 'Mock Collection' })],
+    pnlRecords: [
+      pnlRecordFixture({ name: 'Mock Collection', createdAt: PINNED_NOW }),
+    ],
   })
   await app.open('/pnl/lifetime')
 

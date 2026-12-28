@@ -123,14 +123,17 @@ export async function upsertPnlRecord(input: PnlRecordInput): Promise<PnlRecord>
     }
   }
 
-  // Upgrading a legacy row keeps the quote its original check stored.
-  const stored: PnlRecord =
+  // Upgrading a legacy row keeps the quote its original check stored, and a
+  // same-day recheck whose own quote failed keeps the complete row's quote.
+  const keepQuote =
     existing !== undefined &&
-    existing.createdAt === record.createdAt &&
-    existing.breakdown === undefined &&
-    existing.ethPriceUsd !== null
-      ? { ...record, ethPriceUsd: existing.ethPriceUsd }
-      : record
+    existing.ethPriceUsd !== null &&
+    ((existing.createdAt === record.createdAt &&
+      existing.breakdown === undefined) ||
+      (isComplete(existing) && record.ethPriceUsd === null))
+  const stored: PnlRecord = keepQuote
+    ? { ...record, ethPriceUsd: existing.ethPriceUsd }
+    : record
 
   await put<PnlRecord>('pnl-records', stored)
   return stored

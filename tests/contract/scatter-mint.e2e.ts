@@ -17,7 +17,7 @@ type Recording = {
     lists?: { id: string; quantity: number; tokenId?: number }[]
   }
   body: {
-    mintTransaction?: unknown
+    mintTransaction?: { to?: string; data?: string; value?: string }
     erc20s?: unknown
   }
 }
@@ -81,17 +81,23 @@ test('the recorded build parses, and an allowance list it cannot read refuses', 
   expect(recording.request?.lists).toHaveLength(1)
   expect(recording.request?.lists?.[0]?.quantity).toBeGreaterThanOrEqual(1)
 
-  // A native-currency build answers an empty allowance list, and the parser must read that
-  // as no refusal. A parser that stopped reading the field would pass every check below.
-  expect(recording.body.erc20s).toEqual([])
-
+  const tx = recording.body.mintTransaction
+  if (tx?.to === undefined || tx.data === undefined || tx.value === undefined) {
+    throw new Error('the recording has no complete mint transaction')
+  }
   const build = toScatterMintBuild(recording.body)
 
+  // A native-currency build parses into an empty allowance list and preserves the
+  // recorded transaction fields verbatim.
+  expect(build.allowances).toEqual([])
+  expect(build.to).toBe(tx.to)
+  expect(build.data).toBe(tx.data)
+  // A native-currency build states its price in base units; the send site converts it.
+  expect(build.value).toBe('0')
+  expect(build.value).toBe(tx.value)
   expect(build.to).toMatch(/^0x[0-9a-fA-F]{40}$/)
   expect(build.data.startsWith('0x')).toBe(true)
   expect(build.data.length).toBeGreaterThan(10)
-  // A native-currency build states its price in base units; the send site converts it.
-  expect(/^\d+$/.test(build.value)).toBe(true)
 
   // Each unknown shape refuses, and a native answer above proves it fails for the shape
   // alone rather than because the parser rejects everything.

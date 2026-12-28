@@ -4,7 +4,12 @@ import { mintWallets, openseaConnection, walletFolder } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
 import { holdingsFixture, holdingsSpread } from '../support/fixtures/holdings'
 import { orderListingsFixture } from '../support/fixtures/order-listings'
-import { mockActiveListings, mockCollection, mockHoldings } from '../support/opensea'
+import {
+  guardOpenSeaHost,
+  mockActiveListings,
+  mockCollection,
+  mockHoldings,
+} from '../support/opensea'
 import { READ_COLLECTION_LABEL, scanCollection } from '../support/scan'
 import { seedVelox } from '../support/seed'
 
@@ -15,6 +20,9 @@ const CHAIN = 'robinhood'
 const SEAPORT = '0x0000000000000068F116a894984e2DB1123eB395'
 const ACTIVE_ORDER = `0x${'ab'.repeat(32)}`
 const STALE_ORDER = `0x${'cd'.repeat(32)}`
+const FEE_RECIPIENT = '0x00000000000000000000000000000000000000f1'
+const CONDUIT_KEY = `0x${'42'.repeat(32)}`
+const FEE = [{ amountWei: '100000000000000', recipient: FEE_RECIPIENT }]
 
 test('a listing the API reports as cancelled is not offered for cancel', async ({
   app,
@@ -24,6 +32,8 @@ test('a listing the API reports as cancelled is not offered for cancel', async (
   const folder = walletFolder('Cancel Status')
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
 
   const nowSec = Math.floor(Date.now() / 1000)
   await mockCollection(browser, {
@@ -47,6 +57,7 @@ test('a listing the API reports as cancelled is not offered for cancel', async (
       maker: wallet.address,
       contract: CONTRACT,
       protocolAddress: SEAPORT,
+      conduitKey: CONDUIT_KEY,
       orders: [
         {
           tokenId: '1',
@@ -54,6 +65,7 @@ test('a listing the API reports as cancelled is not offered for cancel', async (
           priceWei: '10000000000000000',
           startTimeSec: nowSec - 3_600,
           expirationTimeSec: nowSec + 7 * 86_400,
+          fees: FEE,
         },
         {
           tokenId: '2',
@@ -61,6 +73,7 @@ test('a listing the API reports as cancelled is not offered for cancel', async (
           priceWei: '10000000000000000',
           startTimeSec: nowSec - 3_600,
           expirationTimeSec: nowSec + 9 * 86_400,
+          fees: FEE,
           status: 'CANCELLED',
         },
       ],
@@ -102,6 +115,8 @@ test('switching collections drops the previous read before the new one fails', a
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await guardOpenSeaHost(browser)
+
   const nowSec = Math.floor(Date.now() / 1000)
   await mockCollection(browser, {
     slug: SLUG,
@@ -133,6 +148,7 @@ test('switching collections drops the previous read before the new one fails', a
       maker: wallet.address,
       contract: CONTRACT,
       protocolAddress: SEAPORT,
+      conduitKey: CONDUIT_KEY,
       orders: [
         {
           tokenId: '1',
@@ -140,6 +156,7 @@ test('switching collections drops the previous read before the new one fails', a
           priceWei: '10000000000000000',
           startTimeSec: nowSec - 3_600,
           expirationTimeSec: nowSec + 7 * 86_400,
+          fees: FEE,
         },
       ],
     }),

@@ -1,4 +1,28 @@
+import type { Browser } from '@e2e-dev/web'
 import type { SeedPnlRecord } from '../seed'
+
+/** Mid-month local noon, so the month and day cannot flake on a boundary. */
+export const PINNED_NOW = new Date(2026, 5, 15, 12, 0, 0).getTime()
+
+export async function pinBrowserDate(
+  browser: Browser,
+  at = PINNED_NOW,
+): Promise<void> {
+  await browser.addInitScript((pinned: number) => {
+    const RealDate = Date
+    function PinnedDate(this: unknown, ...args: unknown[]): Date | string {
+      if (!new.target) return new RealDate(pinned).toString()
+      if (args.length === 0) return new RealDate(pinned)
+      return Reflect.construct(RealDate, args)
+    }
+    PinnedDate.prototype = RealDate.prototype
+    PinnedDate.now = () => pinned
+    PinnedDate.parse = RealDate.parse
+    PinnedDate.UTC = RealDate.UTC
+    Object.setPrototypeOf(PinnedDate, RealDate)
+    window.Date = PinnedDate as unknown as DateConstructor
+  }, at)
+}
 
 /** The row key's day: local date, as the monthly view computes it. */
 export function dayKey(date: Date): string {
@@ -48,7 +72,7 @@ export function pnlRecordFixture(
     imageUrl: '',
     chain: options.chain ?? 'robinhood',
     contract,
-    wallets: options.wallets ?? [],
+    wallets: options.wallets ?? ['0x1111111111111111111111111111111111111111'],
     netPnl,
     ethPriceUsd:
       options.ethPriceUsd === undefined ? 3000 : options.ethPriceUsd,
@@ -57,10 +81,10 @@ export function pnlRecordFixture(
     breakdown: {
       v: 2,
       realized: options.realized ?? netPnl,
-      spent: options.spent ?? '0',
+      spent: options.spent ?? '1000000000000000000',
       basis: options.basis ?? '0',
       held: options.held ?? 0,
-      sold: options.sold ?? 0,
+      sold: options.sold ?? 1,
     },
   }
 }

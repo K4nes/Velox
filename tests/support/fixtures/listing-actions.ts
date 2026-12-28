@@ -35,10 +35,23 @@ export function listingActionFixture(input: {
   endTimeSec: number
   amountWei: string
   quantity: number
+  itemType?: 2 | 3
+  conduitKey?: string
+  fees?: readonly { amountWei: string; recipient: string }[]
   approval?: { operator: string; approved?: boolean; contract?: string }
 }): JsonValue {
   const quantity = String(input.quantity)
   const chainId = input.chainId
+  const fees = input.fees ?? []
+  const gross = BigInt(input.amountWei)
+  const totalFees = fees.reduce(
+    (sum, fee) => sum + BigInt(fee.amountWei),
+    0n
+  )
+  if (totalFees >= gross) {
+    throw new Error('listingActionFixture fees must be less than the price')
+  }
+  const proceeds = (gross - totalFees).toString()
 
   return {
     steps: [
@@ -85,7 +98,7 @@ export function listingActionFixture(input: {
                 zone: ZERO_ADDRESS,
                 offer: [
                   {
-                    itemType: 1,
+                    itemType: input.itemType ?? 2,
                     token: input.contract,
                     identifierOrCriteria: input.tokenId,
                     startAmount: quantity,
@@ -97,17 +110,25 @@ export function listingActionFixture(input: {
                     itemType: 0,
                     token: ZERO_ADDRESS,
                     identifierOrCriteria: '0',
-                    startAmount: input.amountWei,
-                    endAmount: input.amountWei,
+                    startAmount: proceeds,
+                    endAmount: proceeds,
                     recipient: input.offerer,
                   },
+                  ...fees.map((fee) => ({
+                    itemType: 0,
+                    token: ZERO_ADDRESS,
+                    identifierOrCriteria: '0',
+                    startAmount: fee.amountWei,
+                    endAmount: fee.amountWei,
+                    recipient: fee.recipient,
+                  })),
                 ],
                 orderType: 0,
                 startTime: String(input.startTimeSec),
                 endTime: String(input.endTimeSec),
                 zoneHash: BYTES32,
                 salt: '1',
-                conduitKey: BYTES32,
+                conduitKey: input.conduitKey ?? BYTES32,
                 counter: '0',
               },
             }),

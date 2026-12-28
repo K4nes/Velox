@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { lazy, type ComponentType, type ReactElement } from 'react'
 import {
   ArrowLeftRight,
   BadgeCheck,
@@ -16,18 +16,38 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { BulkSellPage } from '@/pages/bulk-sell'
-import { InstantSellPage } from '@/pages/instant-sell'
-import { MintEligibilityPage } from '@/pages/mint/eligibility'
 import { MintTasksPage } from '@/pages/mint/tasks'
-import { PnlCardPage } from '@/pages/pnl/card'
-import { PnlLifetimePage } from '@/pages/pnl/lifetime'
-import { PnlMonthlyPage } from '@/pages/pnl/monthly'
-import { PortfolioPage } from '@/pages/portfolio'
-import { SettingsPage } from '@/pages/settings'
-import { SwapPage } from '@/pages/swap'
-import { TransferPage } from '@/pages/transfer'
-import { WalletProfilesPage } from '@/pages/wallet-profiles'
+
+function lazyPage<T extends Record<string, unknown>, K extends keyof T>(
+  load: () => Promise<T>,
+  exportName: K
+) {
+  let promise: Promise<{ default: ComponentType }> | undefined
+  const loadDefault = () => {
+    if (!promise) {
+      promise = load().then((mod) => ({
+        default: mod[exportName] as ComponentType,
+      }))
+    }
+    return promise
+  }
+  return {
+    Component: lazy(loadDefault),
+    preload: loadDefault,
+  }
+}
+
+const mintEligibility = lazyPage(() => import('@/pages/mint/eligibility'), 'MintEligibilityPage')
+const pnlCard = lazyPage(() => import('@/pages/pnl/card'), 'PnlCardPage')
+const pnlMonthly = lazyPage(() => import('@/pages/pnl/monthly'), 'PnlMonthlyPage')
+const pnlLifetime = lazyPage(() => import('@/pages/pnl/lifetime'), 'PnlLifetimePage')
+const portfolio = lazyPage(() => import('@/pages/portfolio'), 'PortfolioPage')
+const bulkSell = lazyPage(() => import('@/pages/bulk-sell'), 'BulkSellPage')
+const instantSell = lazyPage(() => import('@/pages/instant-sell'), 'InstantSellPage')
+const transfer = lazyPage(() => import('@/pages/transfer'), 'TransferPage')
+const swap = lazyPage(() => import('@/pages/swap'), 'SwapPage')
+const walletProfiles = lazyPage(() => import('@/pages/wallet-profiles'), 'WalletProfilesPage')
+const settings = lazyPage(() => import('@/pages/settings'), 'SettingsPage')
 
 // The single route table. `router.tsx` derives its children from it and
 // `config/nav.ts` derives the sidebar groups, so a path or a title is written
@@ -37,6 +57,7 @@ export type RouteLeaf = {
   title: string
   icon: LucideIcon
   element: ReactElement
+  preload?: () => Promise<unknown>
 }
 
 export type RouteBranch = {
@@ -70,7 +91,8 @@ export const routeTable: RouteGroup[] = [
             path: '/mint/eligibility',
             title: 'Eligibility',
             icon: BadgeCheck,
-            element: <MintEligibilityPage />,
+            element: <mintEligibility.Component />,
+            preload: mintEligibility.preload,
           },
         ],
       },
@@ -82,19 +104,22 @@ export const routeTable: RouteGroup[] = [
             path: '/pnl/card',
             title: 'PnL Card',
             icon: CreditCard,
-            element: <PnlCardPage />,
+            element: <pnlCard.Component />,
+            preload: pnlCard.preload,
           },
           {
             path: '/pnl/monthly',
             title: 'Monthly PnL',
             icon: CalendarDays,
-            element: <PnlMonthlyPage />,
+            element: <pnlMonthly.Component />,
+            preload: pnlMonthly.preload,
           },
           {
             path: '/pnl/lifetime',
             title: 'Lifetime PnL',
             icon: Infinity,
-            element: <PnlLifetimePage />,
+            element: <pnlLifetime.Component />,
+            preload: pnlLifetime.preload,
           },
         ],
       },
@@ -102,34 +127,72 @@ export const routeTable: RouteGroup[] = [
         path: '/portfolio',
         title: 'Portfolio',
         icon: Briefcase,
-        element: <PortfolioPage />,
+        element: <portfolio.Component />,
+        preload: portfolio.preload,
       },
       {
         path: '/bulk-sell',
         title: 'Bulk Sell',
         icon: PackageMinus,
-        element: <BulkSellPage />,
+        element: <bulkSell.Component />,
+        preload: bulkSell.preload,
       },
       {
         path: '/instant-sell',
         title: 'Instant Sell',
         icon: Zap,
-        element: <InstantSellPage />,
+        element: <instantSell.Component />,
+        preload: instantSell.preload,
       },
       {
         path: '/transfer',
         title: 'Transfer',
         icon: ArrowLeftRight,
-        element: <TransferPage />,
+        element: <transfer.Component />,
+        preload: transfer.preload,
       },
-      { path: '/swap', title: 'Swap', icon: Wallet, element: <SwapPage /> },
+      {
+        path: '/swap',
+        title: 'Swap',
+        icon: Wallet,
+        element: <swap.Component />,
+        preload: swap.preload,
+      },
       {
         path: '/wallet-profiles',
         title: 'Wallet Profiles',
         icon: Users,
-        element: <WalletProfilesPage />,
+        element: <walletProfiles.Component />,
+        preload: walletProfiles.preload,
       },
-      { path: '/settings', title: 'Settings', icon: Settings, element: <SettingsPage /> },
+      {
+        path: '/settings',
+        title: 'Settings',
+        icon: Settings,
+        element: <settings.Component />,
+        preload: settings.preload,
+      },
     ],
   },
 ]
+
+const routePreloaders = new Map<string, () => Promise<unknown>>(
+  routeTable.flatMap((group) =>
+    group.items
+      .flatMap((item) => ('children' in item ? item.children : [item]))
+      .flatMap((leaf) => (leaf.preload ? [[leaf.path, leaf.preload] as const] : []))
+  )
+)
+
+export function preloadRoute(path: string): void {
+  const preload = routePreloaders.get(path)
+  if (preload) {
+    void preload()
+  }
+}
+
+export function preloadAllRoutes(): void {
+  for (const preload of routePreloaders.values()) {
+    void preload()
+  }
+}

@@ -10,7 +10,7 @@ import {
 import { collectionFixture } from '../support/fixtures/collection'
 import { holdingsFixture } from '../support/fixtures/holdings'
 import { listingActionFixture } from '../support/fixtures/listing-actions'
-import { mockCollection, mockHoldings } from '../support/opensea'
+import { guardOpenSeaHost, mockCollection, mockHoldings } from '../support/opensea'
 import { mockRpc } from '../support/rpc'
 import { scanCollection } from '../support/scan'
 import { seedVelox } from '../support/seed'
@@ -31,6 +31,8 @@ test('an approval for an unknown operator is refused before any send', async ({
   const folder = walletFolder('Approval Guard')
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+
+  await guardOpenSeaHost(browser)
 
   const submissions: string[] = []
   await browser.route(

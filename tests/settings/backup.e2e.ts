@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from '@e2e-dev/web'
+import type { Browser } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import { generatePrivateKey } from 'viem/accounts'
 import { recoverTransactionAddress } from 'viem'
@@ -16,11 +17,11 @@ import { collectionFixture } from '../support/fixtures/collection'
 import { holdButton } from '../support/hold'
 import { holdingsFixture } from '../support/fixtures/holdings'
 import { pnlRecordFixture } from '../support/fixtures/pnl'
-import { mockCollection, mockHoldings } from '../support/opensea'
+import { guardOpenSeaHost, mockCollection, mockHoldings } from '../support/opensea'
 import { mockRpc, word } from '../support/rpc'
 import { scanCollection } from '../support/scan'
 import { seedVelox } from '../support/seed'
-import { clearVeloxStores, countVeloxRows } from '../support/db'
+import { clearVeloxStores, countVeloxRows, readVeloxRows } from '../support/db'
 
 type Page = Parameters<typeof seedVelox>[0]
 
@@ -32,11 +33,21 @@ const RPC_URL = 'http://127.0.0.1:8545'
 const DESTINATION = '0x0000000000000000000000000000000000000001'
 const SUPPORTS_INTERFACE = '0x01ffc9a7'
 
+async function prepareNetwork(browser: Browser): Promise<void> {
+  // Provider marks load from Iconify; a failed image hides itself, so an empty
+  // 200 keeps the request off the network.
+  await browser.route('**/api.iconify.design/**', async (route) => {
+    await route.fulfill({ status: 200, body: '' })
+  })
+  await guardOpenSeaHost(browser)
+}
+
 test('export writes one JSON document and a fresh store restores it', async ({
   app,
   browser,
   screen,
 }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Export Check')
   const wallet = walletRow({
     label: 'exporter',
@@ -123,6 +134,7 @@ test('a backup from a newer version is refused and writes nothing', async ({
   browser,
   screen,
 }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Refuse Check')
   const wallet = walletRow({
     label: 'keeper',
@@ -147,6 +159,7 @@ test('a damaged document is refused and leaves the store untouched', async ({
   browser,
   screen,
 }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Damage Check')
   const wallet = walletRow({
     label: 'keeper',
@@ -184,6 +197,7 @@ test('a PnL row saved with no collection name still round-trips', async ({
   browser,
   screen,
 }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Nameless Check')
   const wallet = walletRow({
     label: 'nameless',
@@ -222,6 +236,7 @@ test('a row that lost a field the readers use is refused whole', async ({
   browser,
   screen,
 }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Partial Check')
   const wallet = walletRow({
     label: 'partial',
@@ -277,6 +292,7 @@ test('a row that lost a field the readers use is refused whole', async ({
 })
 
 test('a restored wallet signs a transfer', async ({ app, browser, screen }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Restored Signer')
   const [wallet] = mintWallets(1, folder.id)
 
@@ -341,10 +357,11 @@ test('a restored wallet signs a transfer', async ({ app, browser, screen }) => {
 })
 
 type BackupFields = {
-  folders?: unknown[]
-  wallets?: unknown[]
-  connections?: unknown[]
-  pnlRecords?: unknown[]
+  app?: string
+  folders?: unknown
+  wallets?: unknown
+  connections?: unknown
+  pnlRecords?: unknown
   version?: number
 }
 
@@ -362,7 +379,7 @@ async function seedProfile(
 
 function backupDocument(fields: BackupFields = {}): string {
   return JSON.stringify({
-    app: 'velox',
+    app: fields.app ?? 'velox',
     version: fields.version ?? 1,
     exportedAt: Date.now(),
     folders: fields.folders ?? [],
@@ -377,6 +394,7 @@ test('values the pages cannot read are refused', async ({
   browser,
   screen,
 }) => {
+  await prepareNetwork(browser)
   const folder = walletFolder('Value Check')
   const wallet = walletRow({
     label: 'value',
@@ -443,6 +461,233 @@ test('values the pages cannot read are refused', async ({
 
   await expect(screen.getByRole('button', 'Import')).not.toBeVisible()
   expect(await rowCount(browser, 'pnl-records')).toBe(0)
+})
+
+test('importing a backup replaces shared rows and keeps the rest', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await prepareNetwork(browser)
+  const keptFolder = walletFolder('Keep Folder')
+  const sharedFolder = walletFolder('Shared Folder')
+  const addedFolder = walletFolder('Added Folder')
+  const keptWallet = walletRow({
+    label: 'keep-wallet',
+    privateKey: generatePrivateKey(),
+    folderId: keptFolder.id,
+  })
+  const sharedWallet = walletRow({
+    label: 'shared-old',
+    privateKey: generatePrivateKey(),
+    folderId: sharedFolder.id,
+  })
+  const keptRecord = pnlRecordFixture({
+    name: 'Kept Collection',
+    contract: `0x${'bb'.repeat(20)}`,
+  })
+  const sharedRecord = pnlRecordFixture({
+    name: 'Shared Old',
+    contract: `0x${'cc'.repeat(20)}`,
+  })
+  const addedRecord = pnlRecordFixture({
+    name: 'Added Collection',
+    contract: `0x${'dd'.repeat(20)}`,
+  })
+
+  await app.open('/settings')
+  await seedVelox(browser, {
+    folders: [keptFolder, sharedFolder],
+    wallets: [keptWallet, sharedWallet],
+    connections: [openseaConnection('existing-key-1111')],
+    pnlRecords: [keptRecord, sharedRecord],
+  })
+  await app.open('/settings')
+
+  const updatedFolder = { ...sharedFolder, name: 'Shared Folder Updated' }
+  const updatedWallet = { ...sharedWallet, label: 'shared-updated' }
+  const updatedRecord = {
+    ...sharedRecord,
+    name: 'Shared Updated',
+    netPnl: '555',
+    breakdown: { v: 2, realized: '555', spent: '0', basis: '0', held: 1, sold: 0 },
+  }
+  await browser
+    .locator('input[type=file]')
+    .setInputFiles(
+      await writeBackupFile(
+        'merge.json',
+        backupDocument({
+          folders: [updatedFolder, addedFolder],
+          wallets: [updatedWallet],
+          connections: [openseaConnection('backup-key-2222')],
+          pnlRecords: [updatedRecord, addedRecord],
+        }),
+      ),
+    )
+  await screen.getByRole('button', { name: 'Import' }).click()
+  await expect(screen.getByText(/Imported 1 wallet/)).toBeVisible()
+
+  const folders = await readVeloxRows<{ id: string; name: string }>(
+    browser,
+    'folders',
+  )
+  const wallets = await readVeloxRows<{
+    id: string
+    label: string
+    folderId: string
+  }>(browser, 'wallets')
+  const connections = await readVeloxRows<{
+    id: string
+    credentials: { value: string }[]
+  }>(browser, 'connections')
+  const pnlRecords = await readVeloxRows<{
+    id: string
+    name: string
+    netPnl: string
+  }>(browser, 'pnl-records')
+
+  expect({
+    folders: folders
+      .map((row) => ({ id: row.id, name: row.name }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    wallets: wallets
+      .map((row) => ({ id: row.id, label: row.label, folderId: row.folderId }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    connections: connections
+      .map((row) => ({
+        id: row.id,
+        credentials: row.credentials.map((credential) => credential.value),
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    pnlRecords: pnlRecords
+      .map((row) => ({ id: row.id, name: row.name, netPnl: row.netPnl }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  }).toEqual({
+    folders: [
+      { id: addedFolder.id, name: addedFolder.name },
+      { id: keptFolder.id, name: keptFolder.name },
+      { id: sharedFolder.id, name: updatedFolder.name },
+    ],
+    wallets: [
+      { id: keptWallet.id, label: keptWallet.label, folderId: keptFolder.id },
+      {
+        id: sharedWallet.id,
+        label: updatedWallet.label,
+        folderId: sharedFolder.id,
+      },
+    ],
+    connections: [
+      { id: 'coinmarketcap', credentials: [] },
+      { id: 'opensea', credentials: ['backup-key-2222'] },
+      { id: 'rpc:alchemy', credentials: [] },
+      { id: 'rpc:ankr', credentials: [] },
+    ],
+    pnlRecords: [
+      { id: keptRecord.id, name: keptRecord.name, netPnl: keptRecord.netPnl },
+      { id: updatedRecord.id, name: updatedRecord.name, netPnl: '555' },
+      { id: addedRecord.id, name: addedRecord.name, netPnl: addedRecord.netPnl },
+    ],
+  })
+})
+
+test('a backup with a version below 1 is refused', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await prepareNetwork(browser)
+  await app.open('/settings')
+
+  await browser
+    .locator('input[type=file]')
+    .setInputFiles(
+      await writeBackupFile('version-zero.json', backupDocument({ version: 0 })),
+    )
+
+  await expect(screen.getByText('This file is not a Velox backup.')).toBeVisible()
+})
+
+test('a backup with another app marker is refused', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await prepareNetwork(browser)
+  await app.open('/settings')
+
+  await browser
+    .locator('input[type=file]')
+    .setInputFiles(
+      await writeBackupFile('wrong-app.json', backupDocument({ app: 'other' })),
+    )
+
+  await expect(screen.getByText('This file is not a Velox backup.')).toBeVisible()
+})
+
+test('a backup whose store is not a list is refused', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await prepareNetwork(browser)
+  await app.open('/settings')
+
+  await browser
+    .locator('input[type=file]')
+    .setInputFiles(
+      await writeBackupFile('not-a-list.json', backupDocument({ folders: {} })),
+    )
+
+  await expect(screen.getByText(/must be a list/)).toBeVisible()
+})
+
+test('a legacy breakdown with an invalid amount is refused', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await prepareNetwork(browser)
+  await app.open('/settings')
+  const record: Record<string, unknown> = {
+    ...pnlRecordFixture({ name: 'Legacy Breakdown' }),
+    breakdown: { realized: '100', invested: 'oops', held: 1, sold: 0 },
+  }
+
+  await browser
+    .locator('input[type=file]')
+    .setInputFiles(
+      await writeBackupFile(
+        'legacy-breakdown.json',
+        backupDocument({ pnlRecords: [record] }),
+      ),
+    )
+
+  await expect(screen.getByText(/breakdown with no amounts/)).toBeVisible()
+})
+
+test('an unknown breakdown version is refused', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await prepareNetwork(browser)
+  await app.open('/settings')
+  const record: Record<string, unknown> = {
+    ...pnlRecordFixture({ name: 'Unknown Breakdown' }),
+    breakdown: { v: 3, realized: '0', spent: '0', basis: '0', held: 0, sold: 0 },
+  }
+
+  await browser
+    .locator('input[type=file]')
+    .setInputFiles(
+      await writeBackupFile(
+        'unknown-breakdown.json',
+        backupDocument({ pnlRecords: [record] }),
+      ),
+    )
+
+  await expect(screen.getByText(/unknown breakdown version/)).toBeVisible()
 })
 
 async function writeBackupFile(name: string, text: string): Promise<string> {

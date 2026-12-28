@@ -3,6 +3,7 @@ import { expect } from 'e2e'
 import { mintWallets, openseaConnection, walletFolder } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
 import { guardOpenSeaHost, mockCollection } from '../support/opensea'
+import { mockPrice } from '../support/price'
 import { READ_COLLECTION_LABEL, scanCollection } from '../support/scan'
 import { seedVelox } from '../support/seed'
 
@@ -21,6 +22,7 @@ test('a Scatter collection URL is refused without a provider request', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await mockPrice(browser, { price: 2_000 })
   // Registered first, so the mock below wins and any other OpenSea path aborts.
   await guardOpenSeaHost(browser)
   const collection = await mockCollection(browser, {
@@ -76,6 +78,7 @@ test('a bare OpenSea slug is read once through the collection route', async ({
   const [wallet] = mintWallets(1, folder.id)
   if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
 
+  await mockPrice(browser, { price: 2_000 })
   await guardOpenSeaHost(browser)
   // A chain with no explorer API ends the check after the collection read, so
   // the fixture never has to answer a trades route.
@@ -119,6 +122,7 @@ test('the Scatter refusal answers before the wallet check', async ({
   browser,
   screen,
 }) => {
+  await mockPrice(browser, { price: 2_000 })
   await guardOpenSeaHost(browser)
 
   // Connections only: no wallet is seeded, so the selection the second check

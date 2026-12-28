@@ -64,6 +64,13 @@ pub fn run_app() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .on_page_load(|webview, payload| {
+            // Keep the window hidden until the initial page finishes loading to
+            // avoid a blank white frame while the webview initializes.
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = webview.window().show();
+            }
+        })
         .run(tauri::generate_context!())
         .expect("failed to start Velox");
 }

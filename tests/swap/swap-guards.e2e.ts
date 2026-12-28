@@ -11,7 +11,10 @@ import {
   walletFolder,
   walletRow,
 } from '../support/data'
-import { relayQuoteFixture } from '../support/fixtures/relay'
+import {
+  guardRelayHost,
+  relayQuoteFixture,
+} from '../support/fixtures/relay'
 import { mockRpc, word } from '../support/rpc'
 import { seedVelox } from '../support/seed'
 import type { Seed } from '../support/seed'
@@ -43,6 +46,25 @@ async function selectFolder(
       .click()
   }
   await browser.keyboard.press('Escape')
+}
+
+async function openOneWalletSwap(
+  app: App,
+  browser: Browser,
+  screen: Screen,
+  folderName: string
+) {
+  const folder = walletFolder(folderName)
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+  await openSwap(app, browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [testRpc('ethereum', RPC_URL)],
+  })
+  await selectFolder(screen, browser, [folder.name])
+  await screen.getByLabel(`Amount for ${wallet.label}`).fill('0.1')
+  return wallet
 }
 
 function replacementReceipt(from: string) {
@@ -97,10 +119,22 @@ test('two saved records of one address block the batch before any request', asyn
     ethCall: { '0x70a08231': word(BALANCE) },
   })
 
+  await guardRelayHost(browser)
   let quotes = 0
   await browser.route('**/api.relay.link/quote/v2', async (route) => {
     quotes += 1
     await route.fulfill({ status: 200, json: relayQuoteFixture() })
+  })
+
+  // The preview debounce is 500 ms; clamping long timers turns it into a tick,
+  // so an absent quote after the batch settles cannot be a pending timer.
+  await browser.addInitScript(() => {
+    const original = window.setTimeout
+    window.setTimeout = function (handler: TimerHandler, delay?: number) {
+      const clamped =
+        typeof delay === 'number' && delay >= 400 && delay <= 1000 ? 0 : delay
+      return original(handler, clamped)
+    } as unknown as typeof window.setTimeout
   })
 
   const privateKey = generatePrivateKey()
@@ -122,14 +156,39 @@ test('two saved records of one address block the batch before any request', asyn
   const refusal = '2 saved wallets share an address; select one record per wallet'
   await expect(screen.getByText(refusal)).toBeVisible()
   await expect(screen.getByRole('button', { name: 'Swap 2 wallets' })).toBeDisabled()
+  await expect(browser.locator('dd')).toHaveText([
+    'WETH → ETH',
+    '—',
+    '0.2 WETH',
+    '—',
+  ])
 
-  // The preview debounce is 500 ms; a quote absent after it proves the
-  // duplicate batch never reached the quote path.
-  const delay = Promise.withResolvers<void>()
-  setTimeout(delay.resolve, 700)
-  await delay.promise
+  await browser.evaluate(
+    () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 0))
+  )
+  await browser.evaluate(
+    () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 0))
+  )
   expect(quotes, 'a duplicate batch must not be quoted').toBe(0)
   expect(rpc.count('eth_sendRawTransaction'), 'a duplicate batch must not send').toBe(0)
+
+  await screen
+    .getByRole('button', { name: /Select wallets \(\d+ selected\)/ })
+    .click()
+  await screen
+    .getByRole('checkbox', { name: `Select all in ${first.name}` })
+    .click()
+  await browser.keyboard.press('Escape')
+
+  await expect.poll(() => quotes, { timeout: 10_000 }).toBe(1)
+  await expect(screen.getByText(refusal)).toHaveCount(0)
+  await expect(browser.locator('dd')).toHaveText([
+    'WETH → ETH',
+    'Wrap',
+    '0.1 WETH',
+    '≈ 0.1 ETH',
+    '0.099 ETH',
+  ])
 })
 
 test('a repriced replacement is indexed and linked by its replacement hash', async ({
@@ -206,6 +265,7 @@ test('a repriced replacement is indexed and linked by its replacement hash', asy
     await route.fallback()
   })
 
+  await guardRelayHost(browser)
   await browser.route('**/api.relay.link/quote/v2', async (route) => {
     await route.fulfill({
       status: 200,
@@ -220,8 +280,12 @@ test('a repriced replacement is indexed and linked by its replacement hash', asy
     })
   })
 
-  const indexer: { body: Record<string, JsonValue> | null } = { body: null }
-  await browser.route('**/api.relay.link/transactions/**', async (route) => {
+  const indexer: { calls: number; body: Record<string, JsonValue> | null } = {
+    calls: 0,
+    body: null,
+  }
+  await browser.route('**/api.relay.link/transactions/index', async (route) => {
+    indexer.calls += 1
     indexer.body = JSON.parse(route.request.postData ?? '{}') as Record<
       string,
       JsonValue
@@ -246,9 +310,11 @@ test('a repriced replacement is indexed and linked by its replacement hash', asy
     'href',
     new RegExp(REPLACEMENT_HASH)
   )
-  expect(indexer.body?.txHash, 'the indexer must receive the replacement hash').toBe(
-    REPLACEMENT_HASH
-  )
+  expect(indexer.calls, 'the replacement is indexed once').toBe(1)
+  expect(indexer.body, 'the indexer receives the replacement transaction').toEqual({
+    txHash: REPLACEMENT_HASH,
+    chainId: 1,
+  })
   expect(sends, 'the run sends the quote once').toBe(1)
 })
 
@@ -263,6 +329,7 @@ test('the rail shows the minimum received, price impact and Relay fee', async ({
     ethCall: { '0x70a08231': word(BALANCE) },
   })
 
+  await guardRelayHost(browser)
   await browser.route('**/api.relay.link/quote/v2', async (route) => {
     await route.fulfill({
       status: 200,
@@ -327,6 +394,7 @@ test('an approve step aimed at another token fails before any send', async ({
     args: [WETH, 1n],
   })
 
+  await guardRelayHost(browser)
   await browser.route('**/api.relay.link/quote/v2', async (route) => {
     await route.fulfill({
       status: 200,
@@ -361,5 +429,145 @@ test('an approve step aimed at another token fails before any send', async ({
   expect(
     rpc.count('eth_sendRawTransaction'),
     'an unvalidated approve target must not be signed'
+  ).toBe(0)
+})
+
+test('a signature step quote is rejected before any send', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const rpc = await mockRpc(browser, {
+    url: RPC_URL_PATTERN,
+    chainId: '0x1',
+    ethCall: { '0x70a08231': word(BALANCE) },
+  })
+
+  await guardRelayHost(browser)
+  let quotes = 0
+  await browser.route('**/api.relay.link/quote/v2', async (route) => {
+    quotes += 1
+    await route.fulfill({
+      status: 200,
+      json: {
+        ...relayQuoteFixture({ requestId: 'e2e-signature-step' }),
+        steps: [{ kind: 'signature', id: 'swap', items: [] }],
+      },
+    })
+  })
+
+  const wallet = await openOneWalletSwap(app, browser, screen, 'Signature Step')
+  await expect.poll(() => quotes).toBeGreaterThan(0)
+  await expect(browser.locator('dd')).toHaveText([
+    'WETH → ETH',
+    '—',
+    '0.1 WETH',
+    '—',
+  ])
+
+  const start = screen.getByRole('button', { name: 'Swap 1 wallet' })
+  await expect(start).toBeEnabled()
+  await start.click()
+
+  const row = screen.getByRole('row').filter({ hasText: wallet.label })
+  await expect(row).toContainText(
+    'Relay returned a signature step, which this page does not support'
+  )
+  expect(
+    rpc.count('eth_sendRawTransaction'),
+    'a signature step must not be signed'
+  ).toBe(0)
+})
+
+test('a quote without a requestId is rejected before any send', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const rpc = await mockRpc(browser, {
+    url: RPC_URL_PATTERN,
+    chainId: '0x1',
+    ethCall: { '0x70a08231': word(BALANCE) },
+  })
+
+  await guardRelayHost(browser)
+  const quote = relayQuoteFixture()
+  delete (quote as { requestId?: string }).requestId
+  let quotes = 0
+  await browser.route('**/api.relay.link/quote/v2', async (route) => {
+    quotes += 1
+    await route.fulfill({ status: 200, json: quote })
+  })
+
+  const wallet = await openOneWalletSwap(
+    app,
+    browser,
+    screen,
+    'Missing Request Id'
+  )
+  await expect.poll(() => quotes).toBeGreaterThan(0)
+  await expect(browser.locator('dd')).toHaveText([
+    'WETH → ETH',
+    '—',
+    '0.1 WETH',
+    '—',
+  ])
+
+  const start = screen.getByRole('button', { name: 'Swap 1 wallet' })
+  await expect(start).toBeEnabled()
+  await start.click()
+
+  const row = screen.getByRole('row').filter({ hasText: wallet.label })
+  await expect(row).toContainText('Quote has no requestId')
+  expect(
+    rpc.count('eth_sendRawTransaction'),
+    'a quote without a requestId must not be signed'
+  ).toBe(0)
+})
+
+test('a quote with incomplete calldata is rejected before any send', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const rpc = await mockRpc(browser, {
+    url: RPC_URL_PATTERN,
+    chainId: '0x1',
+    ethCall: { '0x70a08231': word(BALANCE) },
+  })
+
+  await guardRelayHost(browser)
+  let quotes = 0
+  await browser.route('**/api.relay.link/quote/v2', async (route) => {
+    quotes += 1
+    await route.fulfill({
+      status: 200,
+      json: relayQuoteFixture({ data: '' }),
+    })
+  })
+
+  const wallet = await openOneWalletSwap(
+    app,
+    browser,
+    screen,
+    'Incomplete Calldata'
+  )
+  await expect.poll(() => quotes).toBeGreaterThan(0)
+  await expect(browser.locator('dd')).toHaveText([
+    'WETH → ETH',
+    '—',
+    '0.1 WETH',
+    '—',
+  ])
+
+  const start = screen.getByRole('button', { name: 'Swap 1 wallet' })
+  await expect(start).toBeEnabled()
+  await start.click()
+
+  const row = screen.getByRole('row').filter({ hasText: wallet.label })
+  await expect(row).toContainText('Step deposit has incomplete calldata')
+  expect(
+    rpc.count('eth_sendRawTransaction'),
+    'a quote with incomplete calldata must not be signed'
   ).toBe(0)
 })

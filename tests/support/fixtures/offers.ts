@@ -3,6 +3,13 @@
  * `offer[]` carries the gross amount and whose `consideration[]` carries any
  * fee plus exactly one NFT item, which is what the app's economics require.
  */
+export type OfferCurrencyOption = {
+  address?: string
+  symbol?: string
+  decimals?: number
+  itemType?: 0 | 1
+}
+
 export type OfferLadderOptions = {
   chain?: string
   contract: string
@@ -12,7 +19,7 @@ export type OfferLadderOptions = {
   priceWei?: bigint | string
   /** Marketplace fee per unit, in wei. */
   feeWei?: bigint | string
-  currency?: { symbol?: string; decimals?: number }
+  currency?: OfferCurrencyOption
   offerer?: string
   protocolAddress?: string
   /** How long each bid stays live, in seconds. */
@@ -28,6 +35,18 @@ const FEE_RECIPIENT = `0x${'22'.repeat(20)}`
 
 function orderHash(index: number): string {
   return `0x${(index + 1).toString(16).padStart(64, '0')}`
+}
+
+function paymentItem(currency: OfferCurrencyOption): {
+  itemType: 0 | 1
+  token: string
+} {
+  const address = currency.address?.toLowerCase()
+  const tokenCurrency = address !== undefined && address !== ZERO_ADDRESS
+  return {
+    itemType: currency.itemType ?? (tokenCurrency ? 1 : 0),
+    token: tokenCurrency ? address : ZERO_ADDRESS,
+  }
 }
 
 export function offerLadderFixture(options: OfferLadderOptions) {
@@ -51,26 +70,7 @@ export function offerLadderFixture(options: OfferLadderOptions) {
   const endTime = String(nowSec + durationSec)
   const gross = BigInt(priceWei).toString()
   const fee = BigInt(feeWei)
-
-  const consideration: unknown[] = []
-  if (fee > 0n) {
-    consideration.push({
-      itemType: 0,
-      token: ZERO_ADDRESS,
-      identifierOrCriteria: '0',
-      startAmount: fee.toString(),
-      endAmount: fee.toString(),
-      recipient: FEE_RECIPIENT,
-    })
-  }
-  consideration.push({
-    itemType: 2,
-    token: contract,
-    identifierOrCriteria: tokenId,
-    startAmount: '1',
-    endAmount: '1',
-    recipient: offerer,
-  })
+  const payment = paymentItem(currency)
 
   const bids = [
     ...Array.from({ length: count }, () => ({ amount: gross, encodedTokenIds })),
@@ -85,41 +85,63 @@ export function offerLadderFixture(options: OfferLadderOptions) {
   ]
 
   return {
-    offers: bids.map((bid, index) => ({
-      order_hash: orderHash(index),
-      status: 'ACTIVE',
-      chain,
-      protocol_address: protocolAddress,
-      remaining_quantity: 1,
-      criteria: { encoded_token_ids: bid.encodedTokenIds },
-      price_per_item: {
-        currency: currency.symbol ?? 'ETH',
-        decimals: currency.decimals ?? 18,
-      },
-      protocol_data: {
-        parameters: {
-          offerer,
-          zone: ZERO_ADDRESS,
-          offer: [
-            {
-              itemType: 0,
-              token: ZERO_ADDRESS,
-              identifierOrCriteria: '0',
-              startAmount: bid.amount,
-              endAmount: bid.amount,
-            },
-          ],
-          consideration,
-          orderType: 0,
-          startTime,
-          endTime,
-          zoneHash: ZERO_HASH,
-          salt: String(index + 1),
-          conduitKey: ZERO_HASH,
-          counter: '0',
+    offers: bids.map((bid, index) => {
+      const consideration: CollectionOfferItem[] = []
+      if (fee > 0n) {
+        consideration.push({
+          itemType: payment.itemType,
+          token: payment.token,
+          identifierOrCriteria: '0',
+          startAmount: fee.toString(),
+          endAmount: fee.toString(),
+          recipient: FEE_RECIPIENT,
+        })
+      }
+      consideration.push({
+        itemType: 2,
+        token: contract,
+        identifierOrCriteria: tokenId,
+        startAmount: '1',
+        endAmount: '1',
+        recipient: offerer,
+      })
+
+      return {
+        order_hash: orderHash(index),
+        status: 'ACTIVE',
+        chain,
+        protocol_address: protocolAddress,
+        remaining_quantity: 1,
+        criteria: { encoded_token_ids: bid.encodedTokenIds },
+        price_per_item: {
+          currency: currency.symbol ?? 'ETH',
+          decimals: currency.decimals ?? 18,
         },
-      },
-    })),
+        protocol_data: {
+          parameters: {
+            offerer,
+            zone: ZERO_ADDRESS,
+            offer: [
+              {
+                itemType: payment.itemType,
+                token: payment.token,
+                identifierOrCriteria: '0',
+                startAmount: bid.amount,
+                endAmount: bid.amount,
+              },
+            ],
+            consideration,
+            orderType: 0,
+            startTime,
+            endTime,
+            zoneHash: ZERO_HASH,
+            salt: String(index + 1),
+            conduitKey: ZERO_HASH,
+            counter: '0',
+          },
+        },
+      }
+    }),
     next: null,
   }
 }
@@ -174,7 +196,7 @@ export function collectionOfferFixture(options: {
   /** Marketplace fee per unit, in wei. */
   feePerUnitWei?: bigint | string
   offerer?: string
-  currency?: { symbol?: string; decimals?: number }
+  currency?: OfferCurrencyOption
   durationSec?: number
   orderHash?: string
   conduitKey?: string
@@ -209,12 +231,13 @@ export function collectionOfferFixture(options: {
   const nowSec = Math.floor(Date.now() / 1000)
   const gross = BigInt(pricePerUnitWei) * BigInt(quantity)
   const fee = BigInt(feePerUnitWei) * BigInt(quantity)
+  const payment = paymentItem(currency)
 
   const consideration: CollectionOfferItem[] = []
   if (fee > 0n) {
     consideration.push({
-      itemType: 0,
-      token: ZERO_ADDRESS,
+      itemType: payment.itemType,
+      token: payment.token,
       identifierOrCriteria: '0',
       startAmount: fee.toString(),
       endAmount: fee.toString(),
@@ -249,8 +272,8 @@ export function collectionOfferFixture(options: {
         zone: ZERO_ADDRESS,
         offer: [
           {
-            itemType: 0,
-            token: ZERO_ADDRESS,
+            itemType: payment.itemType,
+            token: payment.token,
             identifierOrCriteria: '0',
             startAmount: gross.toString(),
             endAmount: gross.toString(),
@@ -280,6 +303,8 @@ export function offerFulfillmentFixture(options: {
   fulfiller: string
   tokenId: string
   units: number
+  fulfillerConduitKey?: string
+  calldataSuffix?: string
 }) {
   const parameters = options.offer.protocol_data.parameters
   const nftIndex = parameters.consideration.findIndex(
@@ -303,6 +328,9 @@ export function offerFulfillmentFixture(options: {
         chain: options.chainId,
         to: options.offer.protocol_address,
         value: '0',
+        ...(options.calldataSuffix === undefined
+          ? {}
+          : { calldata_suffix: options.calldataSuffix }),
         input_data: {
           advancedOrder: {
             parameters: {
@@ -323,7 +351,154 @@ export function offerFulfillmentFixture(options: {
               criteriaProof: [],
             },
           ],
-          fulfillerConduitKey: ZERO_HASH,
+          fulfillerConduitKey: options.fulfillerConduitKey ?? ZERO_HASH,
+          recipient: options.fulfiller,
+        },
+      },
+    },
+  }
+}
+
+/**
+ * The `POST /offers/fulfillment_data` body for `matchAdvancedOrders`, matching
+ * the collection offer against a synthetic seller counter-order.
+ */
+export function offerMatchFulfillmentFixture(options: {
+  offer: CollectionOfferFixture
+  chainId: number
+  fulfiller: string
+  tokenId: string
+  units: number
+  counterRecipient?: string
+  counterConduitKey?: string
+  reversed?: boolean
+  calldataSuffix?: string
+}) {
+  const parameters = options.offer.protocol_data.parameters
+  const nftIndex = parameters.consideration.findIndex(
+    (item) => item.itemType === 4 || item.itemType === 5
+  )
+  const nft = parameters.consideration[nftIndex]
+  if (nftIndex < 0 || nft === undefined) {
+    throw new Error('offerMatchFulfillmentFixture needs a criteria NFT item')
+  }
+
+  const numerator = BigInt(options.units)
+  const denominator = BigInt(nft.startAmount)
+  if (numerator < 1n || numerator > denominator) {
+    throw new Error(
+      'offerMatchFulfillmentFixture fills outside the offer quantity'
+    )
+  }
+
+  const payment = parameters.offer[0]
+  if (payment === undefined) {
+    throw new Error('offerMatchFulfillmentFixture needs a payment offer item')
+  }
+  const feeTotal = parameters.consideration.reduce(
+    (sum, item, index) => (index === nftIndex ? sum : sum + BigInt(item.startAmount)),
+    0n
+  )
+  const netForUnits =
+    ((BigInt(payment.startAmount) - feeTotal) * numerator) / denominator
+
+  const reversed = options.reversed ?? false
+  const offerIndex = reversed ? 1 : 0
+  const counterIndex = reversed ? 0 : 1
+
+  const offerOrder = {
+    parameters: {
+      ...parameters,
+      totalOriginalConsiderationItems: parameters.consideration.length,
+    },
+    numerator: numerator.toString(),
+    denominator: denominator.toString(),
+    signature: `0x${'11'.repeat(65)}`,
+    extraData: '0x',
+  }
+  const counterOrder = {
+    parameters: {
+      offerer: options.fulfiller,
+      zone: ZERO_ADDRESS,
+      offer: [
+        {
+          itemType: nft.itemType === 4 ? 2 : 3,
+          token: nft.token,
+          identifierOrCriteria: options.tokenId,
+          startAmount: String(options.units),
+          endAmount: String(options.units),
+        },
+      ],
+      consideration: [
+        {
+          itemType: payment.itemType,
+          token: payment.token,
+          identifierOrCriteria: '0',
+          startAmount: netForUnits.toString(),
+          endAmount: netForUnits.toString(),
+          recipient: options.counterRecipient ?? options.fulfiller,
+        },
+      ],
+      orderType: 0,
+      startTime: parameters.startTime,
+      endTime: parameters.endTime,
+      zoneHash: ZERO_HASH,
+      salt: '2',
+      conduitKey: options.counterConduitKey ?? ZERO_HASH,
+      totalOriginalConsiderationItems: 1,
+    },
+    numerator: '1',
+    denominator: '1',
+    signature: '0x',
+    extraData: '0x',
+  }
+
+  const fulfillments = [
+    ...parameters.consideration.flatMap((_, index) =>
+      index === nftIndex
+        ? []
+        : [
+            {
+              offerComponents: [{ orderIndex: offerIndex, itemIndex: 0 }],
+              considerationComponents: [
+                { orderIndex: offerIndex, itemIndex: index },
+              ],
+            },
+          ]
+    ),
+    {
+      offerComponents: [{ orderIndex: offerIndex, itemIndex: 0 }],
+      considerationComponents: [{ orderIndex: counterIndex, itemIndex: 0 }],
+    },
+    {
+      offerComponents: [{ orderIndex: counterIndex, itemIndex: 0 }],
+      considerationComponents: [{ orderIndex: offerIndex, itemIndex: nftIndex }],
+    },
+  ]
+
+  return {
+    fulfillment_data: {
+      transaction: {
+        function:
+          'matchAdvancedOrders(((address,address,(uint8,address,uint256,uint256,uint256)[],(uint8,address,uint256,uint256,uint256,address)[],uint8,uint256,uint256,bytes32,uint256,bytes32,uint256),uint120,uint120,bytes,bytes)[],(uint256,uint8,uint256,uint256,bytes32[])[],((uint256,uint256)[],(uint256,uint256)[])[],address)',
+        chain: options.chainId,
+        to: options.offer.protocol_address,
+        value: '0',
+        ...(options.calldataSuffix === undefined
+          ? {}
+          : { calldata_suffix: options.calldataSuffix }),
+        input_data: {
+          orders: reversed ? [counterOrder, offerOrder] : [offerOrder, counterOrder],
+          criteriaResolvers: [
+            {
+              orderIndex: offerIndex,
+              side: 1,
+              index: nftIndex,
+              identifier: options.tokenId,
+              criteriaProof: [],
+            },
+          ],
+          fulfillments,
           recipient: options.fulfiller,
         },
       },

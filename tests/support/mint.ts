@@ -56,6 +56,12 @@ export type MintEvent =
       data: string
       /** The gas limit the signed transaction carries, in decimal wei units. */
       gas: string
+      /** The native value the signed transaction carries, in decimal wei units. */
+      value: string
+      nonce: number
+      chainId: number | undefined
+      maxFeePerGas: string | undefined
+      maxPriorityFeePerGas: string | undefined
       at: number
     }
   | { kind: 'receipt'; txHash: string; at: number }
@@ -63,7 +69,7 @@ export type MintEvent =
 /** Seeded for deterministic runs; every request to it is answered in memory. */
 export const MINT_TEST_RPC_URL = 'https://rpc.velox.test/robinhood'
 
-const MINT_TEST_CONTRACT = '0x1111111111111111111111111111111111111111'
+export const MINT_TEST_CONTRACT = '0x1111111111111111111111111111111111111111'
 
 /**
  * Reads the drop over the public API with the seeded OpenSea key and sorts its
@@ -167,7 +173,8 @@ export type MintCall = { to: string; selector: string }
  * settle differently. The events keep each request's arrival time, and `calls` records
  * each `eth_call` by target and selector so a native test can prove no allowance read
  * happened. Token balances and allowances are answered from the base-unit values a test
- * states; an unmatched call reads zero.
+ * states; an unknown selector answers a JSON-RPC error so a fixture gap cannot read as
+ * zero. Nonces start at zero and increment per wallet on each send.
  */
 export async function mockMintRpc(options: {
   browser: Browser
@@ -189,6 +196,15 @@ export async function mockMintRpc(options: {
   tokenAllowances?: { token: string; owner: string; spender: string; allowance: string }[]
   /** Tokens whose `eth_call` reads answer an RPC error, as a dead node would. */
   failCalls?: string[]
+  // The `eth_call` answers a test expects, such as a native mint simulation. Any other
+  // selector is refused so a fixture gap cannot pass as fake chain data.
+  allowCalls?: { to?: string; selector: string; result?: string }[]
+  // Receipt hashes the mock never saw a send for, such as a hand-built replacement.
+  knownReceipts?: string[]
+  // How many polls per hash answer null before the receipt is mined.
+  pendingReceiptPolls?: number
+  // Fails `eth_estimateGas`; a function can recover on a later call.
+  estimateGasError?: string | ((params: unknown[]) => string | null)
 }): Promise<{
   events: MintEvent[]
   calls: MintCall[]
@@ -204,7 +220,13 @@ export async function mockMintRpc(options: {
   }) => void
 }> {
   const receiptDelayMs = options.receiptDelayMs ?? 0
+  const pendingReceiptPolls = options.pendingReceiptPolls ?? 0
   const nowMs = options.nowMs ?? Date.now()
+  const knownReceipts = new Set(
+    (options.knownReceipts ?? []).map((hash) => hash.toLowerCase())
+  )
+  const receiptPolls = new Map<string, number>()
+  const walletNonces = new Map<string, number>()
   const failedCalls = new Set(
     (options.failCalls ?? []).map((token) => token.toLowerCase())
   )
@@ -220,6 +242,7 @@ export async function mockMintRpc(options: {
   // The receipt states no target of its own, so the send that produced the hash is the
   // only source for whether that transaction reverts.
   const sendTargets = new Map<string, string>()
+  const sentTransactions = new Map<string, JsonValue>()
   const balanceByKey = new Map(
     (options.tokenBalances ?? []).map((entry) => [
       `${entry.token.toLowerCase()}:${entry.owner.toLowerCase()}`,
@@ -259,6 +282,22 @@ export async function mockMintRpc(options: {
     })
   }
 
+  async function answerError(
+    route: WebRoute,
+    id: JsonValue | undefined,
+    message: string,
+    code = -32000
+  ) {
+    await route.fulfill({
+      status: 200,
+      json: {
+        jsonrpc: '2.0',
+        id: id ?? null,
+        error: { code, message },
+      },
+    })
+  }
+
   async function handleRpc(route: WebRoute) {
     const request = JSON.parse(route.request.postData ?? '{}') as {
       id?: JsonValue
@@ -268,9 +307,27 @@ export async function mockMintRpc(options: {
     const params = request.params ?? []
 
     switch (request.method) {
-      case 'eth_estimateGas':
+      case 'eth_estimateGas': {
+        const error =
+          typeof options.estimateGasError === 'function'
+            ? options.estimateGasError(params)
+            : options.estimateGasError
+        if (error !== undefined && error !== null && error !== '') {
+          await answerError(route, request.id, error)
+          return
+        }
         await answer(route, '0x30d40')
         return
+      }
+      case 'eth_blockNumber':
+        await answer(route, '0x1')
+        return
+      case 'eth_getTransactionByHash': {
+        const hash = String(params[0] ?? '').toLowerCase()
+        const known = sentTransactions.get(hash)
+        await answer(route, known ?? null)
+        return
+      }
       case 'eth_getBlockByNumber':
         await answer(route, {
           number: '0x1',
@@ -302,9 +359,12 @@ export async function mockMintRpc(options: {
       case 'eth_gasPrice':
         await answer(route, '0x3b9aca00')
         return
-      case 'eth_getTransactionCount':
-        await answer(route, '0x0')
+      case 'eth_getTransactionCount': {
+        const address = String(params[0] ?? '').toLowerCase()
+        const nonce = walletNonces.get(address) ?? 0
+        await answer(route, `0x${nonce.toString(16)}`)
         return
+      }
       case 'eth_sendRawTransaction': {
         const serialized = params[0] as TransactionSerialized
         const address = (
@@ -320,9 +380,34 @@ export async function mockMintRpc(options: {
           to,
           data: transaction.data ?? '0x',
           gas: (transaction.gas ?? 0n).toString(),
+          value: (transaction.value ?? 0n).toString(),
+          nonce: transaction.nonce ?? 0,
+          chainId: transaction.chainId,
+          maxFeePerGas: transaction.maxFeePerGas?.toString(),
+          maxPriorityFeePerGas: transaction.maxPriorityFeePerGas?.toString(),
           at: Date.now(),
         })
+        walletNonces.set(address, (walletNonces.get(address) ?? 0) + 1)
         sendTargets.set(txHash.toLowerCase(), to)
+        sentTransactions.set(txHash.toLowerCase(), {
+          hash: txHash,
+          blockHash: null,
+          blockNumber: null,
+          transactionIndex: null,
+          from: address,
+          to,
+          value: `0x${(transaction.value ?? 0n).toString(16)}`,
+          input: transaction.data ?? '0x',
+          nonce: `0x${(transaction.nonce ?? 0).toString(16)}`,
+          gas: `0x${(transaction.gas ?? 0n).toString(16)}`,
+          gasPrice: '0x0',
+          maxFeePerGas: `0x${(transaction.maxFeePerGas ?? 0n).toString(16)}`,
+          maxPriorityFeePerGas: `0x${(
+            transaction.maxPriorityFeePerGas ?? 0n
+          ).toString(16)}`,
+          type: '0x2',
+          chainId: `0x${(transaction.chainId ?? 4663).toString(16)}`,
+        })
         const delayed = Promise.withResolvers<void>()
         setTimeout(delayed.resolve, sendDelayByAddress.get(address) ?? 0)
         await delayed.promise
@@ -332,13 +417,24 @@ export async function mockMintRpc(options: {
       case 'eth_getTransactionReceipt': {
         const txHash = params[0] as string
         events.push({ kind: 'receipt', txHash, at: Date.now() })
-        const target = sendTargets.get(txHash.toLowerCase())
+        const key = txHash.toLowerCase()
+        const target = sendTargets.get(key)
+        if (target === undefined && !knownReceipts.has(key)) {
+          await answerError(route, request.id, `unknown transaction hash ${txHash}`)
+          return
+        }
+        const polls = (receiptPolls.get(key) ?? 0) + 1
+        receiptPolls.set(key, polls)
         const reverted =
           options.revert === true ||
           (target !== undefined && revertTo.has(target))
         const delayed = Promise.withResolvers<void>()
         setTimeout(delayed.resolve, receiptDelayMs)
         await delayed.promise
+        if (polls <= pendingReceiptPolls) {
+          await answer(route, null)
+          return
+        }
         await answer(route, {
           transactionHash: txHash,
           transactionIndex: '0x0',
@@ -364,41 +460,60 @@ export async function mockMintRpc(options: {
         const selector = data.slice(0, 10)
         calls.push({ to, selector })
         if (options.callError !== undefined || failedCalls.has(to)) {
-          await route.fulfill({
-            status: 200,
-            json: {
-              jsonrpc: '2.0',
-              id: request.id ?? null,
-              error: {
-                code: -32000,
-                message: options.callError ?? 'execution reverted',
-              },
-            },
-          })
+          await answerError(
+            route,
+            request.id,
+            options.callError ?? 'execution reverted'
+          )
           return
         }
         const metadata = metadataByToken.get(to)
-        if (selector === '0x95d89b41' && metadata !== undefined) {
+        if (selector === '0x95d89b41') {
+          if (metadata === undefined) {
+            await answerError(route, request.id, 'execution reverted')
+            return
+          }
           await answer(route, abiString(metadata.symbol))
           return
         }
-        if (selector === '0x313ce567' && metadata !== undefined) {
+        if (selector === '0x313ce567') {
+          if (metadata === undefined) {
+            await answerError(route, request.id, 'execution reverted')
+            return
+          }
           await answer(
             route,
             `0x${BigInt(metadata.decimals).toString(16).padStart(64, '0')}`
           )
           return
         }
-        let value = '0'
         if (selector === '0x70a08231') {
           const owner = `0x${data.slice(34, 74)}`.toLowerCase()
-          value = balanceByKey.get(`${to}:${owner}`) ?? '0'
-        } else if (selector === '0xdd62ed3e') {
+          const value = balanceByKey.get(`${to}:${owner}`) ?? '0'
+          await answer(route, `0x${BigInt(value).toString(16).padStart(64, '0')}`)
+          return
+        }
+        if (selector === '0xdd62ed3e') {
           const owner = `0x${data.slice(34, 74)}`.toLowerCase()
           const spender = `0x${data.slice(98, 138)}`.toLowerCase()
-          value = allowanceByKey.get(`${to}:${owner}:${spender}`) ?? '0'
+          const value = allowanceByKey.get(`${to}:${owner}:${spender}`) ?? '0'
+          await answer(route, `0x${BigInt(value).toString(16).padStart(64, '0')}`)
+          return
         }
-        await answer(route, `0x${BigInt(value).toString(16).padStart(64, '0')}`)
+        const allowed = (options.allowCalls ?? []).find(
+          (entry) =>
+            entry.selector.toLowerCase() === selector.toLowerCase() &&
+            (entry.to === undefined || entry.to.toLowerCase() === to)
+        )
+        if (allowed !== undefined) {
+          await answer(route, allowed.result ?? '0x')
+          return
+        }
+        await answerError(
+          route,
+          request.id,
+          `unexpected eth_call selector ${selector}`
+        )
         return
       }
       default:
@@ -455,6 +570,10 @@ export async function mockMintNetwork(options: {
       sendDelayMs: wallet.sendDelayMs,
     })),
     receiptDelayMs: options.receiptDelayMs ?? 0,
+    // The armed native path simulates the mint calldata before it opens.
+    allowCalls: [
+      { to: MINT_TEST_CONTRACT, selector: '0x12345678', result: '0x' },
+    ],
   })
   const { browser, slug } = options
   const maxPerWallet = options.maxPerWallet ?? '1'
@@ -815,8 +934,15 @@ export type ScatterMintBody = {
   lists?: { id: string; quantity: number; tokenId?: number }[]
 }
 
-/** A refusal the mocked mint route answers instead of a build. */
-export type ScatterMintRefusal = { status: number; body: JsonValue }
+/**
+ * A refusal the mocked Scatter routes answer instead of a body. `body` carries the
+ * provider's shape, including `{ error: { code, message } }` and `{ errors: string[] }`.
+ * `networkError` aborts the request and `timeoutMs` holds it open before aborting.
+ */
+export type ScatterMintRefusal =
+  | { status: number; body: JsonValue }
+  | { networkError: true }
+  | { timeoutMs: number }
 
 /** What the mocked Scatter API saw, in arrival order. */
 export type ScatterCalls = {
@@ -846,6 +972,9 @@ export async function mockScatterNetwork(options: {
   mint?: ScatterMintAnswer | ((body: ScatterMintBody) => ScatterMintAnswer)
   // A refusal the build answers instead of calldata, such as a missing token ID.
   refuseMint?: (body: ScatterMintBody) => ScatterMintRefusal | null
+  // Optional failure overrides for the collection and list routes (status/body, network error, timeout).
+  refuseCollection?: () => ScatterMintRefusal | null
+  refuseLists?: (minter: string | null) => ScatterMintRefusal | null
   // Holds every build response open, so the stage probe's pending state is observable.
   mintDelayMs?: number
 }): Promise<ScatterCalls> {
@@ -867,6 +996,24 @@ export async function mockScatterNetwork(options: {
     return (options.failMinters ?? []).some(
       (failed) => failed.toLowerCase() === address,
     )
+  }
+
+  async function answerFailure(
+    route: WebRoute,
+    failure: ScatterMintRefusal
+  ): Promise<void> {
+    if ('status' in failure) {
+      await route.fulfill({ status: failure.status, json: failure.body })
+      return
+    }
+    if ('timeoutMs' in failure) {
+      await new Promise((resolve) => setTimeout(resolve, failure.timeoutMs))
+    }
+    try {
+      await route.abort()
+    } catch {
+      // The client's AbortSignal.timeout may have already closed the request.
+    }
   }
 
   function body(list: ScatterList) {
@@ -896,6 +1043,11 @@ export async function mockScatterNetwork(options: {
       const minter = url.searchParams.get('minterAddress')
       // Recorded before the failure branch, so a refused read still proves it happened.
       calls.lists.push({ slug, minter, at: Date.now() })
+      const listRefusal = options.refuseLists?.(minter)
+      if (listRefusal) {
+        await answerFailure(route, listRefusal)
+        return
+      }
       if (refused(minter)) {
         await route.fulfill({
           status: 500,
@@ -916,6 +1068,11 @@ export async function mockScatterNetwork(options: {
       const url = new URL(route.request.url)
       const slug = decodeURIComponent(url.pathname.split('/').at(-1) ?? '')
       calls.collections.push(slug)
+      const collectionRefusal = options.refuseCollection?.()
+      if (collectionRefusal) {
+        await answerFailure(route, collectionRefusal)
+        return
+      }
       await route.fulfill({
         status: 200,
         json: {
@@ -947,7 +1104,7 @@ export async function mockScatterNetwork(options: {
     }
     const refusal = options.refuseMint?.(body)
     if (refusal) {
-      await route.fulfill({ status: refusal.status, json: refusal.body })
+      await answerFailure(route, refusal)
       return
     }
     const answer =

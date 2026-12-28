@@ -2,6 +2,7 @@ import { test } from '@e2e-dev/web'
 import { expect } from 'e2e'
 import type { Browser, WebApp } from '@e2e-dev/web'
 import type { Screen } from 'e2e'
+import { decodeFunctionData, parseAbi } from 'viem'
 import { walletFolder } from '../support/data'
 import {
   SCATTER_CONTRACT,
@@ -19,6 +20,10 @@ const SLUG = 'scatter-erc20-armed'
 const CHAIN_ID = 4663
 const TOKEN = '0xb2000000000000000000004c27f6523082f41d01'
 const UNIT_AMOUNT = '1000'
+const MINT_DATA = '0x4a21a2df'
+const ERC20_APPROVE_ABI = parseAbi([
+  'function approve(address spender, uint256 amount) returns (bool)',
+])
 const LIST_PAYMENTS = [
   {
     currencyAddress: TOKEN,
@@ -149,13 +154,39 @@ test('an armed token-priced list approves and mints without simulating the mint'
 
   const sends = sendsOf(rpc.events)
   // The approval is the first transaction, and the mint is the only one after it.
-  expect(sends[0]?.to).toBe(TOKEN)
-  expect(sends[0]?.data.startsWith('0x095ea7b3')).toBe(true)
-  expect(sends[1]?.to).toBe(SCATTER_CONTRACT)
+  const approval = sends[0]
+  const mint = sends[1]
+  if (approval === undefined || mint === undefined) {
+    throw new Error('the armed run did not send the approval and the mint')
+  }
+  // The approval targets the token and names the collection as spender with the
+  // build's exact base-unit amount.
+  const decoded = decodeFunctionData({
+    abi: ERC20_APPROVE_ABI,
+    data: approval.data as `0x${string}`,
+  })
+  expect(approval.to.toLowerCase()).toBe(TOKEN.toLowerCase())
+  expect({
+    functionName: decoded.functionName,
+    spender: (decoded.args[0] ?? '').toLowerCase(),
+    amount: decoded.args[1],
+  }).toEqual({
+    functionName: 'approve',
+    spender: SCATTER_CONTRACT.toLowerCase(),
+    amount: BigInt(UNIT_AMOUNT),
+  })
+  expect(mint.to.toLowerCase()).toBe(SCATTER_CONTRACT.toLowerCase())
+  expect(mint.data).toBe(MINT_DATA)
+  expect({ approvalNonce: approval.nonce, mintNonce: mint.nonce }).toEqual({
+    approvalNonce: 0,
+    mintNonce: 1,
+  })
   // Readiness did not spend an `eth_call` on a mint that cannot succeed before
   // the approval: the chain-time window is the gate.
   expect(
-    rpc.calls.filter((call) => call.to === SCATTER_CONTRACT)
+    rpc.calls.filter(
+      (call) => call.to.toLowerCase() === SCATTER_CONTRACT.toLowerCase()
+    )
   ).toHaveLength(0)
 })
 

@@ -34,7 +34,7 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run typecheck:test` | Type-checks `tests/` and the e2e configs with `tsconfig.test.json`. |
 | `npm run build:desktop` | `tauri build`. Builds `dist/`, embeds it, and bundles the platform's installer: the NSIS installer under `.../bundle/nsis/` on Windows, or the AppImage under `.../bundle/appimage/` on Linux. Needs the Rust toolchain; Windows also needs the C++ build tools. |
 | `npm run release:desktop` | Windows release build: signs the NSIS installer with the updater key, writes `latest.json` beside it, and prints the commands that tag the commit and open a draft release. `-- --draft` opens that draft itself; `-- --dry-run` prints the command without building. Needs `TAURI_SIGNING_PRIVATE_KEY`; `VELOX_WIN_CERT_THUMBPRINT` and `VELOX_WIN_TIMESTAMP_URL` add Authenticode. |
-| `npm run release:linux` | Linux release build: builds and signs the AppImage, reads its `X-AppImage-Version`, verifies the signature and manifest, and writes `latest-linux.json` beside it. Refuses a build host other than Ubuntu 22.04 or Debian 12 unless `VELOX_ALLOW_NON_BASELINE=1`; `-- --dry-run` prints paths and config without building. Needs `TAURI_SIGNING_PRIVATE_KEY`. |
+| `npm run release:linux` | Linux release build: builds and signs the AppImage, reads its `X-AppImage-Version`, verifies the signature and manifest, and writes `latest-linux.json` beside it. Refuses a build host other than Ubuntu 24.04 or Debian 13 unless `VELOX_ALLOW_NON_BASELINE=1`; `-- --dry-run` prints paths and config without building. Needs `TAURI_SIGNING_PRIVATE_KEY`. |
 | `npm run release:verify` | Windows-only re-check of the NSIS installer, its `.sig` and `latest.json` without rebuilding. |
 | `npm run test:release` | Unit tests for the release manifest and the page-state store in `scripts/`. |
 | `npm run lint` | oxlint. |
@@ -43,6 +43,8 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run test:e2e:live` | Live lane through `e2e.live.config.ts` against real wallets, drops and providers. Loads `.env.e2e.local` and fails before the browser when a required value is missing, so a skipped lane cannot read as green. |
 | `npm run test:e2e:mint` | Live lane over `tests/mint/live` only. Loads the same file. The minting cases run only with `E2E_ALLOW_MINT=1`, because they spend gas; `scatter.e2e.ts` reads and needs no value, and `scatter-erc20.e2e.ts` also needs `E2E_SCATTER_ERC20_SLUG` and `E2E_SCATTER_ERC20_RPC_URL`, takes an optional `E2E_SCATTER_ERC20_LIST` name, and fails once the wallet already covers the allowance so a green lane cannot mean no approval was exercised. The script runs the lane preflight first, so a missing value fails before the browser. |
 | `npm run verify` | The check scripts, `build`, `typecheck:test`, `lint`, `test:release` and `test:e2e` in one command. The default gate; see Verify. |
+| `npm run check:seaport` | Live read-only check of Seaport and ConduitController ABI selectors, `information()`, and `getConduit()` against every configured chain's RPC. Needs no API key or wallet. |
+| `npm run check:deps` | Classifies outdated npm dependencies into safe minor/patch, E2E harness (`0.x`), Tauri-coupled, and major holds. See `DEPS.md`. |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | The app's own commands, driven against a stub upstream in `src-tauri/tests/`. Compiles the crate, so it needs `dist/` from `npm run build`. |
 
 Three test runners exist: the `e2e` package drives a headless browser, `cargo test` drives
@@ -105,6 +107,12 @@ npx e2e run --config e2e.live.config.ts tests/portfolio/live/scan.e2e.ts
 
 A change to `src/lib/scatter/` runs `npx e2e run --config e2e.live.config.ts
 tests/mint/live/scatter.e2e.ts`. It reads the live collection and needs no `E2E_*` value.
+
+A change to `src/lib/offers/`, `src/lib/listings/`, or `src/lib/opensea/seaport*.ts` runs
+`npm run check:seaport` to verify every Seaport and ConduitController selector against
+live deployed bytecode and RPCs (no `E2E_*` value needed). When an OpenSea key is set in
+`.env.e2e.local`, `node scripts/contract-record.mjs --family offerFulfillment --slug <slug>`
+and `--family listingActions --slug <slug>` record live API payloads into `tests/contract/`.
 
 CI holds no `E2E_*` secrets, so that lane cannot run there and the evidence rides in the
 pull request. The mocked lane cannot stand in for it: it answers whatever path the client
@@ -194,6 +202,12 @@ an RPC connection. Its native and wrapped swap options derive from that entry; a
 collapses. Read `RULES.md` before changing page shell, panel headers, tables or rails; the
 deliberate exceptions listed there are requirements, not leftovers.
 
+## Dependencies
+
+`DEPS.md` holds the dependency upgrade policy and per-bucket verification gates. Run
+`npm run check:deps` before bumping packages, and keep upgrades out of feature or bugfix
+pull requests.
+
 ## Releases
 
 `RELEASES.md` holds the versioning, tag and desktop release runbook, including the
@@ -207,12 +221,6 @@ single-owner rule for parallel `CHANGELOG.md` slices. Read it before cutting a r
   run.
 - Reviews follow `REVIEW.md`: defects only, with a failure scenario and impact.
 
-## Agent skills
+## Issue tracker
 
-### Issue tracker
-
-Issues live in the `K4nes/Velox` GitHub repository and are managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Domain docs
-
-Single-context: read `GLOSSARY.md` at the repo root and decisions under `docs/adr/`. See `docs/agents/domain.md`.
+Issues live in the `K4nes/Velox` GitHub repository and are managed with the `gh` CLI.

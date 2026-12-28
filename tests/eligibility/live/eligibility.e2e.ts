@@ -87,11 +87,15 @@ test(
       timeout: 120_000,
     })
 
-    // The failure message carries the real row, so a different live status is
-    // reported as it renders instead of being flattened into a timeout.
+    // Compare one stage cell exactly: a substring check lets "Eligible" match
+    // "Not eligible", which is the opposite verdict.
+    const cells = await row.getByRole('cell').allTextContents()
+    const stageCells = cells.slice(3).map((cell) => cell.trim())
+    const wanted = expected.trim().toLowerCase()
     const rowText = await row.textContent()
-    expect(rowText, `actual row for ${wallet.address}: ${rowText}`).toContain(
-      expected,
-    )
+    expect(
+      stageCells.some((cell) => cell.toLowerCase() === wanted),
+      `expected a stage cell equal to "${expected.trim()}"; stage cells: ${JSON.stringify(stageCells)}; full row: ${rowText}`,
+    ).toBe(true)
   },
 )

@@ -9,6 +9,12 @@ import {
   walletFolder,
 } from '../support/data'
 import { collectionFixture } from '../support/fixtures/collection'
+import {
+  PINNED_NOW,
+  dayKey,
+  pinBrowserDate,
+  pnlRecordFixture,
+} from '../support/fixtures/pnl'
 import { guardOpenSeaHost, mockCollection } from '../support/opensea'
 import { mockPrice } from '../support/price'
 import { scanCollection } from '../support/scan'
@@ -24,6 +30,7 @@ const BUYER = `0x${'b2'.repeat(20)}`
 const TOKEN_PAYMENT_CONTRACT = `0x${'c3'.repeat(20)}`
 const USDC = `0x${'d4'.repeat(20)}`
 const ERC1155_CONTRACT = `0x${'e5'.repeat(20)}`
+const WETH = '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73'
 
 const BUY_HASH = `0x${'11'.repeat(32)}`
 const SELL_HASH = `0x${'22'.repeat(32)}`
@@ -34,7 +41,9 @@ const ETH = 10n ** 18n
 
 type StoredRecord = {
   contract: string
+  createdAt: number
   netPnl: string
+  ethPriceUsd: number | null
   truncated: boolean
   unpriced: boolean
   breakdown?: {
@@ -301,6 +310,517 @@ test('a 1155 sale is priced per unit and marks every open unit', async ({
     spent: (3n * ETH).toString(),
     basis: (2n * ETH).toString(),
     held: 2,
+    sold: 1,
+  })
+})
+
+test('transfers served across pages are all read before the trade list is built', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('PnL Pagination')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+  const address = wallet.address.toLowerCase()
+  const contract = `0x${'f1'.repeat(20)}`
+  const firstHash = `0x${'51'.repeat(32)}`
+  const secondHash = `0x${'52'.repeat(32)}`
+
+  const boughtFirst: ExplorerTransfer = {
+    hash: firstHash,
+    blockNumber: 400,
+    from: SELLER,
+    to: address,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '1',
+  }
+  const boughtSecond: ExplorerTransfer = {
+    hash: secondHash,
+    blockNumber: 401,
+    from: SELLER,
+    to: address,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '2',
+  }
+  const transactions: Record<string, ExplorerTransaction> = {
+    [firstHash]: {
+      hash: firstHash,
+      from: address,
+      to: SELLER,
+      value: ETH,
+      transfers: [boughtFirst],
+    },
+    [secondHash]: {
+      hash: secondHash,
+      from: address,
+      to: SELLER,
+      value: ETH,
+      transfers: [boughtSecond],
+    },
+  }
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: 'paged-pnl',
+    body: collectionFixture({
+      slug: 'paged-pnl',
+      name: 'Paged Collection',
+      contract,
+    }),
+  })
+  await mockPrice(browser, { price: 2_000 })
+  const blockscout = await mockBlockscout(browser, {
+    transfers: { [address]: [boughtSecond, boughtFirst] },
+    transactions,
+    pageSize: 1,
+  })
+
+  await app.open('/pnl/card')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [
+      openseaConnection('deterministic-key'),
+      coinmarketcapConnection('deterministic-key'),
+    ],
+  })
+  await app.open('/pnl/card')
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'pnl-card',
+    collection: 'paged-pnl',
+    folder: folder.name,
+  })
+
+  await expect.poll(async () => (await readPnlRecords(browser)).length).toBe(1)
+  const transferUrls = blockscout.urls.filter((url) =>
+    new URL(url).pathname.endsWith(`/addresses/${address}/token-transfers`),
+  )
+  expect(
+    transferUrls.some((url) => new URL(url).searchParams.get('page') === '2'),
+    'the second page was never requested',
+  ).toBe(true)
+  expect(transferUrls.length, 'the address list took more than two pages').toBe(2)
+
+  const [stored] = await readPnlRecords(browser)
+  if (stored === undefined) throw new Error('the card saved no record')
+
+  expect(stored.truncated).toBe(false)
+  expect(stored.breakdown).toEqual({
+    v: 2,
+    realized: '0',
+    spent: (2n * ETH).toString(),
+    basis: (2n * ETH).toString(),
+    held: 2,
+    sold: 0,
+  })
+})
+
+test('a transfer list past the page cap is marked truncated and stops at five pages', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('PnL Truncation')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+  const address = wallet.address.toLowerCase()
+  const contract = `0x${'f2'.repeat(20)}`
+
+  const transfers: ExplorerTransfer[] = []
+  const transactions: Record<string, ExplorerTransaction> = {}
+  for (let index = 0; index < 6; index += 1) {
+    const hash = `0x${String(60 + index).padStart(2, '0').repeat(32)}`
+    const transfer: ExplorerTransfer = {
+      hash,
+      blockNumber: 500 + index,
+      from: SELLER,
+      to: address,
+      token: contract,
+      standard: 'ERC-721',
+      tokenId: String(index + 1),
+    }
+    transfers.push(transfer)
+    transactions[hash] = {
+      hash,
+      from: address,
+      to: SELLER,
+      value: ETH,
+      transfers: [transfer],
+    }
+  }
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: 'truncated-pnl',
+    body: collectionFixture({
+      slug: 'truncated-pnl',
+      name: 'Truncated Collection',
+      contract,
+    }),
+  })
+  await mockPrice(browser, { price: 2_000 })
+  const blockscout = await mockBlockscout(browser, {
+    transfers: { [address]: [...transfers].reverse() },
+    transactions,
+    pageSize: 1,
+  })
+
+  await app.open('/pnl/card')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [
+      openseaConnection('deterministic-key'),
+      coinmarketcapConnection('deterministic-key'),
+    ],
+  })
+  await app.open('/pnl/card')
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'pnl-card',
+    collection: 'truncated-pnl',
+    folder: folder.name,
+  })
+
+  await expect(
+    browser
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: 'These numbers only cover the newest transfers' }),
+  ).toBeVisible()
+  await expect.poll(async () => (await readPnlRecords(browser)).length).toBe(1)
+
+  const transferUrls = blockscout.urls.filter((url) =>
+    new URL(url).pathname.endsWith(`/addresses/${address}/token-transfers`),
+  )
+  expect(transferUrls.length, 'the read did not stop at the page cap').toBe(5)
+
+  const [stored] = await readPnlRecords(browser)
+  if (stored === undefined) throw new Error('the card saved no record')
+  expect(stored.truncated).toBe(true)
+})
+
+test('a trade paid in wrapped native WETH is priced from the token leg', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('PnL WETH Payment')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+  const address = wallet.address.toLowerCase()
+  const contract = `0x${'f3'.repeat(20)}`
+  const buyHash = `0x${'71'.repeat(32)}`
+  const sellHash = `0x${'72'.repeat(32)}`
+
+  const bought: ExplorerTransfer = {
+    hash: buyHash,
+    blockNumber: 600,
+    from: SELLER,
+    to: address,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '1',
+  }
+  const sold: ExplorerTransfer = {
+    hash: sellHash,
+    blockNumber: 601,
+    from: address,
+    to: BUYER,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '1',
+  }
+  const buyPayment: ExplorerTransfer = {
+    hash: buyHash,
+    blockNumber: 600,
+    from: address,
+    to: SELLER,
+    token: WETH,
+    standard: 'ERC-20',
+    units: ETH,
+  }
+  const sellPayment: ExplorerTransfer = {
+    hash: sellHash,
+    blockNumber: 601,
+    from: BUYER,
+    to: address,
+    token: WETH,
+    standard: 'ERC-20',
+    units: 2n * ETH,
+    decimals: 18,
+  }
+  const transactions: Record<string, ExplorerTransaction> = {
+    [buyHash]: {
+      hash: buyHash,
+      from: address,
+      to: SELLER,
+      value: 0n,
+      transfers: [bought, buyPayment],
+    },
+    [sellHash]: {
+      hash: sellHash,
+      from: BUYER,
+      to: address,
+      value: 0n,
+      transfers: [sold, sellPayment],
+    },
+  }
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: 'weth-pnl',
+    body: collectionFixture({
+      slug: 'weth-pnl',
+      name: 'WETH Collection',
+      contract,
+    }),
+  })
+  await mockPrice(browser, { price: 2_000 })
+  await mockBlockscout(browser, {
+    transfers: { [address]: [sold, bought] },
+    transactions,
+  })
+
+  await app.open('/pnl/card')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [
+      openseaConnection('deterministic-key'),
+      coinmarketcapConnection('deterministic-key'),
+    ],
+  })
+  await app.open('/pnl/card')
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'pnl-card',
+    collection: 'weth-pnl',
+    folder: folder.name,
+  })
+
+  await expect.poll(async () => (await readPnlRecords(browser)).length).toBe(1)
+  const [stored] = await readPnlRecords(browser)
+  if (stored === undefined) throw new Error('the card saved no record')
+
+  expect(stored.unpriced).toBe(false)
+  expect(stored.truncated).toBe(false)
+  expect(stored.netPnl).toBe(ETH.toString())
+  expect(stored.breakdown).toEqual({
+    v: 2,
+    realized: ETH.toString(),
+    spent: ETH.toString(),
+    basis: '0',
+    held: 0,
+    sold: 1,
+  })
+})
+
+test('an internal leg repeating the root call is not counted twice', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('PnL Internal Dedup')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+  const address = wallet.address.toLowerCase()
+  const contract = `0x${'f4'.repeat(20)}`
+  const buyHash = `0x${'81'.repeat(32)}`
+
+  const bought: ExplorerTransfer = {
+    hash: buyHash,
+    blockNumber: 700,
+    from: SELLER,
+    to: address,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '1',
+  }
+  const transactions: Record<string, ExplorerTransaction> = {
+    [buyHash]: {
+      hash: buyHash,
+      from: address,
+      to: SELLER,
+      value: ETH,
+      internals: [
+        { from: address, to: SELLER, value: ETH },
+        { from: SELLER, to: BUYER, value: 5n * ETH },
+      ],
+      transfers: [bought],
+    },
+  }
+
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: 'dedup-pnl',
+    body: collectionFixture({
+      slug: 'dedup-pnl',
+      name: 'Dedup Collection',
+      contract,
+    }),
+  })
+  await mockPrice(browser, { price: 2_000 })
+  await mockBlockscout(browser, {
+    transfers: { [address]: [bought] },
+    transactions,
+  })
+
+  await app.open('/pnl/card')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [
+      openseaConnection('deterministic-key'),
+      coinmarketcapConnection('deterministic-key'),
+    ],
+  })
+  await app.open('/pnl/card')
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'pnl-card',
+    collection: 'dedup-pnl',
+    folder: folder.name,
+  })
+
+  await expect.poll(async () => (await readPnlRecords(browser)).length).toBe(1)
+  const [stored] = await readPnlRecords(browser)
+  if (stored === undefined) throw new Error('the card saved no record')
+
+  expect(stored.breakdown).toEqual({
+    v: 2,
+    realized: '0',
+    spent: ETH.toString(),
+    basis: ETH.toString(),
+    held: 1,
+    sold: 0,
+  })
+})
+
+test('a same-day recheck without a quote keeps the stored ethPriceUsd', async ({
+  app,
+  browser,
+  screen,
+}) => {
+  const folder = walletFolder('PnL Quote Preservation')
+  const [wallet] = mintWallets(1, folder.id)
+  if (wallet === undefined) throw new Error('mintWallets(1) returned no wallet')
+  const address = wallet.address.toLowerCase()
+  const contract = `0x${'f5'.repeat(20)}`
+  const buyHash = `0x${'91'.repeat(32)}`
+  const sellHash = `0x${'92'.repeat(32)}`
+  const day = dayKey(new Date(PINNED_NOW))
+  const earlier = new Date(PINNED_NOW - 3 * 60 * 60 * 1000).getTime()
+
+  const bought: ExplorerTransfer = {
+    hash: buyHash,
+    blockNumber: 800,
+    from: SELLER,
+    to: address,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '1',
+  }
+  const sold: ExplorerTransfer = {
+    hash: sellHash,
+    blockNumber: 801,
+    from: address,
+    to: BUYER,
+    token: contract,
+    standard: 'ERC-721',
+    tokenId: '1',
+  }
+  const transactions: Record<string, ExplorerTransaction> = {
+    [buyHash]: {
+      hash: buyHash,
+      from: address,
+      to: SELLER,
+      value: ETH,
+      transfers: [bought],
+    },
+    [sellHash]: {
+      hash: sellHash,
+      from: BUYER,
+      to: address,
+      value: 2n * ETH,
+      transfers: [sold],
+    },
+  }
+
+  await pinBrowserDate(browser)
+  await guardOpenSeaHost(browser)
+  await mockCollection(browser, {
+    slug: 'recheck-pnl',
+    body: collectionFixture({
+      slug: 'recheck-pnl',
+      name: 'Recheck Collection',
+      contract,
+    }),
+  })
+  await mockPrice(browser, {
+    status: 502,
+    body: { error: 'provider is down' },
+  })
+  await mockBlockscout(browser, {
+    transfers: { [address]: [sold, bought] },
+    transactions,
+  })
+
+  await app.open('/pnl/card')
+  await seedVelox(browser, {
+    folders: [folder],
+    wallets: [wallet],
+    connections: [
+      openseaConnection('deterministic-key'),
+      coinmarketcapConnection('deterministic-key'),
+    ],
+    pnlRecords: [
+      pnlRecordFixture({
+        contract,
+        name: 'Recheck Collection',
+        day,
+        createdAt: earlier,
+        wallets: [address],
+        netPnl: (5n * ETH).toString(),
+        ethPriceUsd: 3000,
+        realized: (5n * ETH).toString(),
+        spent: (5n * ETH).toString(),
+        basis: '0',
+        held: 0,
+        sold: 5,
+      }),
+    ],
+  })
+  await app.open('/pnl/card')
+  await scanCollection({
+    browser,
+    screen,
+    feature: 'pnl-card',
+    collection: 'recheck-pnl',
+    folder: folder.name,
+  })
+
+  await expect
+    .poll(async () => (await readPnlRecords(browser))[0]?.netPnl)
+    .toBe(ETH.toString())
+  const [stored] = await readPnlRecords(browser)
+  if (stored === undefined) throw new Error('the card saved no record')
+
+  expect(stored.createdAt).toBe(PINNED_NOW)
+  expect(stored.ethPriceUsd).toBe(3000)
+  expect(stored.breakdown).toEqual({
+    v: 2,
+    realized: ETH.toString(),
+    spent: ETH.toString(),
+    basis: '0',
+    held: 0,
     sold: 1,
   })
 })

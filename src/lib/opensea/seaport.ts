@@ -75,7 +75,7 @@ export type CancelTypedData = {
 // Seaport's version is part of the EIP-712 domain, and a cancel is signed against
 // the contract that holds the order. The protocol address is the only thing in a
 // cancel request that names it, so it is the only source the domain has.
-const SEAPORT_VERSIONS: Record<string, string> = {
+export const SEAPORT_VERSIONS: Record<string, string> = {
   '0x0000000000000068f116a894984e2db1123eb395': '1.6',
   '0x00000000000000adc04c56bf30ac9d3c0aaf14dc': '1.5',
 }

@@ -21,6 +21,8 @@ come from the Conventional Commit history (`COMMIT.md`).
   `focus-within` or the selected row shows them, and touch layouts keep them visible.
 - Swap warns when several wallet records share one address and offers `Remove duplicates`
   to keep one record per address before quoting the batch.
+- Monthly and Lifetime PnL record deletion offers a Sonner `Undo` toast that restores the
+  removed record into IndexedDB.
 
 ### Changed
 
@@ -41,9 +43,39 @@ come from the Conventional Commit history (`COMMIT.md`).
   tabs, `‹`/`›` scroll buttons on overflow and `+ New task`).
 - `Check` is an outline button on every scan bar, leaving one primary CTA per view.
 
-### Removed
+## [0.4.6] - 2026-12-27
 
-- The Monthly and Lifetime PnL `Undo` toast on record deletion.
+### Fixed
+
+- Instant Sell and Bulk Sell resolve the Seaport conduit controller through
+  `information()` instead of the non-existent `conduitController()` selector,
+  fixing on-chain reverts when approving offers or listings with a non-zero
+  conduit key ([#184]).
+
+### Changed
+
+- Code-split non-landing routes with lazy loading and sidebar hover/focus
+  preloading, defer startup update checks past first paint, and hide the
+  desktop window until initial page load finishes ([#183]).
+- Speed up CI release builds with Rust toolchain ordering before caching,
+  Tauri tool caching, trimmed Linux apt dependencies, stripped release
+  symbols, and zstd level 19 AppImage repacking ([#183]).
+- Upgrade the E2E harness (`e2e@0.26.1`, `@e2e-dev/web@0.17.2`) and safe
+  minor/patch dependencies, and add `npm run check:seaport` and
+  `npm run check:deps` maintenance checks ([#184]).
+
+## [0.4.5] - 2026-12-27
+
+### Fixed
+
+- Instant Sell supports OpenSea collection offers routed through Seaport
+  `matchAdvancedOrders` with a seller counter-order and ERC-20 fees, validating
+  both orders, criteria resolvers, fulfillment bounds, recipient, and the
+  counter-order conduit key ([#174]).
+- Same-day PnL rechecks preserve the stored `ethPriceUsd` quote when replacing
+  a complete record without a fresh quote ([#176]).
+- Transfer runs report the replacement transaction hash on replaced receipts
+  instead of the original hash ([#176]).
 
 ## [0.4.4] - 2026-12-23
 
@@ -377,7 +409,9 @@ consolidated into a single entry.
 - `use-store` keeps its reader stable across renders ([#22]).
 - Target read failures route through the error converter ([#29]).
 
-[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/K4nes/Velox/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/K4nes/Velox/compare/v0.4.5...v0.4.6
+[0.4.5]: https://github.com/K4nes/Velox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/K4nes/Velox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/K4nes/Velox/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/K4nes/Velox/compare/v0.4.1...v0.4.2
@@ -428,3 +462,7 @@ consolidated into a single entry.
 [#155]: https://github.com/K4nes/Velox/pull/155
 [#156]: https://github.com/K4nes/Velox/pull/156
 [#162]: https://github.com/K4nes/Velox/pull/162
+[#174]: https://github.com/K4nes/Velox/pull/174
+[#176]: https://github.com/K4nes/Velox/pull/176
+[#183]: https://github.com/K4nes/Velox/pull/183
+[#184]: https://github.com/K4nes/Velox/pull/184
