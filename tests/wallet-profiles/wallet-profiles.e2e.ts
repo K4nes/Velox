@@ -157,6 +157,7 @@ test('deleting a folder removes it and its store row', async ({
   await screen
     .getByRole('button', { name: 'Delete folder Deleted Folder' })
     .click()
+  await screen.getByRole('button', { name: 'Delete folder' }).click()
 
   await expect(screen.getByText('No folders yet')).toBeVisible()
   expect(await browser.evaluate(countVeloxRows, 'folders')).toBe(0)
@@ -198,17 +199,17 @@ test('removing a wallet deletes its row and store entry', async ({
   await app.open('/wallet-profiles')
   await seedVelox(browser, { folders: [folder], wallets: [wallet] })
   await app.open('/wallet-profiles')
-  await expect(
-    screen.getByRole('row').filter({ hasText: wallet.label }),
-  ).toBeVisible()
+  const row = screen.getByRole('row').filter({ hasText: wallet.label })
+  await expect(row).toBeVisible()
 
+  // The row actions stay hidden until the row is hovered.
+  await row.hover()
   await screen
     .getByRole('button', { name: `Remove ${wallet.label}` })
     .click()
+  await screen.getByRole('button', { name: 'Remove wallet' }).click()
 
-  await expect(
-    screen.getByRole('row').filter({ hasText: wallet.label }),
-  ).toHaveCount(0)
+  await expect(row).toHaveCount(0)
   expect(await browser.evaluate(countVeloxRows, 'wallets')).toBe(0)
 })
 

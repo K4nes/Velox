@@ -431,7 +431,10 @@ test('matchAdvancedOrders fills a collection offer with a seller counter-order',
     folder: folder.name,
   })
   await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(screen.getByText(/^1 of 1 sold · 0\.09 ETH$/)).toBeVisible()
   expect(bodies).toHaveLength(1)
@@ -538,7 +541,10 @@ test('matchAdvancedOrders refuses a counter-order paying another recipient', asy
     folder: folder.name,
   })
   await screen.getByRole('checkbox', { name: `Select token #${TOKEN_ID}` }).check()
-  await screen.getByRole('button', { name: 'Accept 1 offer' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to accept 1 offer' })
+  )
 
   await expect(
     browser.locator(

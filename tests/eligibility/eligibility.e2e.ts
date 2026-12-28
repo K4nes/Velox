@@ -328,22 +328,15 @@ test('an eligible wallet renders and saves a snapshot', async ({
 
   // A reload reads the saved snapshot back from storage and renders its detail.
   await app.open('/mint/eligibility')
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
   await browser.locator('[data-snapshot-id]').click()
-  await expect(screen.getByText('Mock Drop', { exact: true })).toBeVisible()
-  await expect(screen.getByText('OpenSea', { exact: true })).toBeVisible()
-  await expect(
-    screen.getByText('Robinhood Chain', { exact: true }),
-  ).toBeVisible()
-  await expect(
-    screen.getByRole('columnheader', { name: 'Public' }),
-  ).toBeVisible()
-  await expect(
-    screen
-      .getByRole('row')
-      .filter({ hasText: wallet.address })
-      .getByText('Eligible', { exact: true }),
-  ).toBeVisible()
+  await expect(screen.getByRole('heading', { name: 'Mock Drop' })).toBeVisible()
+  await expect(snapshotRow(browser, wallet.address)).toContainText(
+    'Public: Eligible',
+  )
+  const card = browser.locator('[data-snapshot-id]')
+  await expect(card).toContainText('OpenSea')
+  await expect(card).toContainText('Robinhood Chain')
 
   expect(collection.count).toBe(1)
   expect(drops.count).toBe(1)
@@ -1322,11 +1315,13 @@ test('deleting a snapshot removes its card and its stored row', async ({
       }),
     ],
   })
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
   await expect(browser.locator('[data-snapshot-id]')).toHaveCount(1)
 
+  await screen.getByRole('button', { name: 'Delete snapshot' }).click()
   await screen
-    .getByRole('button', { name: 'Delete Doomed Drop snapshot' })
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete snapshot' })
     .click()
 
   await expect(browser.locator('[data-snapshot-id]')).toHaveCount(0)
@@ -1401,22 +1396,22 @@ test('a refresh failure leaves the saved snapshot and its rows unchanged', async
       }),
     ],
   })
-  await screen.getByRole('tab', { name: 'Snapshot' }).click()
+  await screen.getByRole('tab', { name: 'Snapshots' }).click()
   await browser.locator('[data-snapshot-id="refresh-failure"]').click()
 
-  const row = screen.getByRole('row').filter({ hasText: wallet.address })
-  await expect(row).toHaveCount(1)
+  await expect(snapshotRow(browser, wallet.address)).toContainText(
+    'Public: Eligible',
+  )
   const storedBefore = await readVeloxRows<StoredSnapshot>(browser, 'snapshots')
 
-  await screen.getByRole('button', { name: 'Refresh snapshot' }).click()
+  await screen.getByRole('button', { name: 'Refresh' }).click()
 
   await expect(screen.getByRole('alert')).toHaveText(
     '1 wallet could not be checked. Snapshot left unchanged.',
   )
-  expect(
-    await row.getByRole('cell').allTextContents(),
-    `displayed row for ${wallet.address}`,
-  ).toEqual(['1', wallet.label, wallet.address, 'Eligible'])
+  await expect(snapshotRow(browser, wallet.address)).toContainText(
+    'Public: Eligible',
+  )
   expect(
     await readVeloxRows<StoredSnapshot>(browser, 'snapshots'),
     'stored snapshots after failed refresh',

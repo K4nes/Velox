@@ -530,7 +530,10 @@ test('a replaced transaction is linked by its replacement hash', async ({
   await token.check()
   await screen.getByLabel('Or paste an address').fill(DESTINATION)
   await screen.getByLabel('Or paste an address').press('Tab')
-  await screen.getByRole('button', { name: 'Transfer 1 NFT' }).click()
+  await holdButton(
+    browser,
+    screen.getByRole('button', { name: 'Hold to transfer 1 NFT' })
+  )
 
   await expect.poll(() => sends).toBe(1)
   const row = screen.getByRole('row').filter({ hasText: 'Unconfirmed' })

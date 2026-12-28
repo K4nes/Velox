@@ -34,7 +34,7 @@ type BatchIdentifier = {
   token_id: string
 }
 
-type StatTile = { value: string; secondary: string }
+type StatTile = { value: string; secondary: string; title: string }
 
 function shortenAddress(address: string): string {
   return address.length > 10
@@ -44,13 +44,23 @@ function shortenAddress(address: string): string {
 
 function readStatTiles(browser: Browser): Promise<Record<string, StatTile>> {
   return browser.evaluate(() => {
-    const tiles: Record<string, { value: string; secondary: string }> = {}
+    const tiles: Record<
+      string,
+      { value: string; secondary: string; title: string }
+    > = {}
     for (const label of document.querySelectorAll('dl dt')) {
       const cell = label.nextElementSibling
-      const spans = cell ? [...cell.querySelectorAll('span')] : []
+      const value = cell
+        ? [...cell.childNodes]
+            .filter((node) => node.nodeType === Node.TEXT_NODE)
+            .map((node) => node.textContent ?? '')
+            .join('')
+            .trim()
+        : ''
       tiles[label.textContent?.trim() ?? ''] = {
-        value: spans[0]?.textContent?.trim() ?? '',
-        secondary: spans[1]?.textContent?.trim() ?? '',
+        value,
+        secondary: cell?.querySelector('span')?.textContent?.trim() ?? '',
+        title: label.parentElement?.getAttribute('title') ?? '',
       }
     }
     return tiles
@@ -165,7 +175,7 @@ test('a scan fills the inventory and the owned count', async ({
   const row = screen.getByRole('row').filter({ hasText: /Mock #1[^0-9]/ })
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('Mock #1')
-  await expect(row.getByRole('cell').nth(2)).toHaveText(/^#5\s*Epic$/)
+  await expect(row.getByRole('cell').nth(3)).toHaveText(/^#5\s*Epic$/)
 
   expect(batchRequests, 'rarity batch payloads').toEqual([
     Array.from({ length: 16 }, (_, index) => ({
@@ -385,9 +395,19 @@ test('a scan above the batch limit splits rarity reads into batches of 30', asyn
 
   const tiles = await readStatTiles(browser)
   expect(
-    { totalOwned: tiles['Total owned']?.value, ranked: tiles['Ranked']?.value },
-    `rendered stat tiles: ${JSON.stringify(tiles)}`,
-  ).toEqual({ totalOwned: '35', ranked: '35/35' })
+    {
+      owned: tiles.Owned,
+      best: tiles.Best,
+      floor: tiles.Floor,
+      wallets: tiles.Wallets,
+    },
+    `rendered identity bar: ${JSON.stringify(tiles)}`,
+  ).toEqual({
+    owned: { value: '35', secondary: '35 tokens', title: 'Ranked 35/35' },
+    best: { value: '#5', secondary: 'Epic', title: '' },
+    floor: { value: '17.5 ETH', secondary: '≈ $35,000', title: '0.5 ETH' },
+    wallets: { value: '1', secondary: '1 scanned', title: '' },
+  })
   await expect(screen.getByText(/could not be ranked/)).toHaveCount(0)
 })
 
@@ -438,22 +458,21 @@ test('the collection header and stat tiles render floor and ETH value', async ({
 
   await expect(screen.getByText('Scan complete', { exact: true })).toBeVisible()
   await expect(
-    screen.getByText(`Contract ${shortenAddress(CONTRACT)}, Floor 0.5 ETH`, {
-      exact: true,
-    }),
+    screen.getByText(shortenAddress(CONTRACT), { exact: true }),
+  ).toBeVisible()
+  await expect(
+    screen.getByText('Supply 100', { exact: true }),
   ).toBeVisible()
 
   const tiles = await readStatTiles(browser)
   expect(
     tiles,
-    `rendered stat tiles: ${JSON.stringify(tiles)}`,
+    `rendered identity bar: ${JSON.stringify(tiles)}`,
   ).toEqual({
-    'Total owned': { value: '16', secondary: '16 tokens' },
-    'Best rarity': { value: '#5', secondary: 'Epic' },
-    'Floor value': { value: '8 ETH', secondary: '≈ $16,000' },
-    Ranked: { value: '16/16', secondary: '' },
-    'Collection supply': { value: '100', secondary: '' },
-    'Wallets holding': { value: '1', secondary: '1 scanned' },
+    Owned: { value: '16', secondary: '16 tokens', title: 'Ranked 16/16' },
+    Best: { value: '#5', secondary: 'Epic', title: '' },
+    Floor: { value: '8 ETH', secondary: '≈ $16,000', title: '0.5 ETH' },
+    Wallets: { value: '1', secondary: '1 scanned', title: '' },
   })
 })
 
@@ -645,9 +664,7 @@ async function openBulkSellHandoff(options: {
       { contract: CONTRACT, identifier: '1', name: 'Mock #1' },
     ]),
   })
-  await mockRarityBatch(browser, {
-    body: { nfts: [{ identifier: '1', rarity: { rank: 5 } }] },
-  })
+  await mockRankBatch(browser)
   await browser.route(
     new RegExp(`/api/v2/collections/${SLUG}/stats$`),
     async (route) => {

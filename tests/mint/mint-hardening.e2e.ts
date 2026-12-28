@@ -26,7 +26,7 @@ async function openExecutionLog(screen: Screen, walletAddress: string) {
   await screen
     .getByRole('button', { name: `Show execution log for ${walletAddress}` })
     .click()
-  const log = screen.getByRole('dialog')
+  const log = screen.getByRole('dialog', { name: `Execution log for ${walletAddress}` })
   await expect(log.getByText('Execution log')).toBeVisible()
   return log
 }
