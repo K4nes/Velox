@@ -74,7 +74,13 @@ test('an accepted OpenSea key probe shows its latency', async ({
 
   await screen.getByRole('button', { name: 'Test Key 1' }).click()
 
-  await expect(screen.getByText(/^\d+ ms$/)).toBeVisible()
+  // The header RPC latency also reads "<n> ms"; the probe badge sits in the
+  // key row.
+  await expect(
+    browser
+      .locator('span[data-slot="badge"]')
+      .filter({ hasText: /^\d+ ms$/ }),
+  ).toHaveText(/^\d+ ms$/)
 })
 
 test('a rejected OpenSea key probe shows Rejected', async ({
@@ -144,7 +150,9 @@ test('an Alchemy endpoint probe shows its latency', async ({
 
   await screen.getByRole('button', { name: 'Test endpoints' }).click()
 
-  await expect(screen.getByText(/^\d+ ms$/)).toBeVisible()
+  await expect(browser.locator('span[title^="Checked "]')).toHaveText(
+    /^\d+ ms$/,
+  )
 })
 
 test('a failing Alchemy endpoint probe shows Failed', async ({

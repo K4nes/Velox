@@ -19,7 +19,8 @@
     "test:release": "node --test scripts/",
     "check:seaport": "node scripts/check-seaport-abi.mjs",
     "check:deps": "node scripts/check-deps.mjs",
-    "verify": "node scripts/check-upstream-drift.mjs && node scripts/check-command-table.mjs && node scripts/check-version-literal.mjs && node scripts/check-collection-label.mjs && node scripts/check-lockfile.mjs && node scripts/check-changelog-section.mjs && node scripts/check-workflow-secrets.mjs && node scripts/check-workflow-width.mjs && npm run build && npm run typecheck:test && npm run lint && npm run test:release && npm run test:e2e"
+    "verify": "node scripts/verify.mjs",
+    "verify:changed": "node scripts/verify.mjs --changed"
   },
   "dependencies": {
     "@animate-ui/react": "^2.5.2",

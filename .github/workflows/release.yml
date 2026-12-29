@@ -61,42 +61,44 @@ jobs:
           key: tauri-tools-windows-${{ hashFiles('package-lock.json') }}
           restore-keys: tauri-tools-windows-
 
-      - run: npm ci --prefer-offline --no-audit --no-fund
-
-      # Two gates before the build costs five minutes. The tag must name the
-      # version `package.json` holds, because the manifest points at
-      # `releases/download/v<version>/`; and both signing chains must be whole.
-      - name: check the tag against the package version
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
-            throw "tag $env:GITHUB_REF_NAME does not match v$version"
-          }
-
-      # Without the updater key no artifact is signed, and the installed app
-      # refuses an unsigned version. A half-configured certificate is a
+      # The install and the two gates do not depend on each other, so they
+      # share one parallel group before the build costs five minutes. The tag
+      # must name the version `package.json` holds, because the manifest points
+      # at `releases/download/v<version>/`; and both signing chains must be
+      # whole. Without the updater key no artifact is signed, and the installed
+      # app refuses an unsigned version. A half-configured certificate is a
       # mistake, not a request to ship unsigned, so it fails here too.
-      - name: check the signing secrets
-        shell: pwsh
-        env:
-          REQUIRE_AUTHENTICODE: ${{ vars.VELOX_REQUIRE_AUTHENTICODE }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: >-
-            ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
-            throw 'TAURI_SIGNING_PRIVATE_KEY is not set'
-          }
-          if ($env:WINDOWS_CERTIFICATE -and
-            -not $env:WINDOWS_CERTIFICATE_PASSWORD) {
-            throw 'WINDOWS_CERTIFICATE_PASSWORD is not set'
-          }
-          $require = $env:REQUIRE_AUTHENTICODE -eq 'true'
-          if (-not $env:WINDOWS_CERTIFICATE -and $require) {
-            throw 'VELOX_REQUIRE_AUTHENTICODE needs WINDOWS_CERTIFICATE'
-          }
+      - parallel:
+          - run: npm ci --prefer-offline --no-audit --no-fund
+          - name: check the tag against the package version
+            shell: pwsh
+            run: |
+              $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+              $version = $pkg.version
+              if ($env:GITHUB_REF_NAME -ne "v$version") {
+                throw "tag $env:GITHUB_REF_NAME does not match v$version"
+              }
+          - name: check the signing secrets
+            shell: pwsh
+            env:
+              REQUIRE_AUTHENTICODE: ${{ vars.VELOX_REQUIRE_AUTHENTICODE }}
+              TAURI_SIGNING_PRIVATE_KEY: >-
+                ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+              WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+              WINDOWS_CERTIFICATE_PASSWORD: >-
+                ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+            run: |
+              if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+                throw 'TAURI_SIGNING_PRIVATE_KEY is not set'
+              }
+              if ($env:WINDOWS_CERTIFICATE -and
+                -not $env:WINDOWS_CERTIFICATE_PASSWORD) {
+                throw 'WINDOWS_CERTIFICATE_PASSWORD is not set'
+              }
+              $require = $env:REQUIRE_AUTHENTICODE -eq 'true'
+              if (-not $env:WINDOWS_CERTIFICATE -and $require) {
+                throw 'VELOX_REQUIRE_AUTHENTICODE needs WINDOWS_CERTIFICATE'
+              }
 
       # The bundler signs through the Windows certificate store, so the `.pfx`
       # is imported first. A failed import must fail the job: an empty
@@ -168,20 +170,38 @@ jobs:
           key: tauri-tools-linux-${{ hashFiles('package-lock.json') }}
           restore-keys: tauri-tools-linux-
 
-      - name: install the Linux build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends -qq \
-            libwebkit2gtk-4.1-dev \
-            libgtk-3-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libxdo-dev \
-            libssl-dev \
-            desktop-file-utils
+      # The system libraries, the install and both gates share no input, so
+      # one parallel group runs them before the twenty-minute build.
+      - parallel:
+          - name: install the Linux build dependencies
+            run: |
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends -qq \
+                libwebkit2gtk-4.1-dev \
+                libgtk-3-dev \
+                libayatana-appindicator3-dev \
+                librsvg2-dev \
+                patchelf \
+                libxdo-dev \
+                libssl-dev \
+                desktop-file-utils
 
-      - run: npm ci --prefer-offline --no-audit --no-fund
+          - run: npm ci --prefer-offline --no-audit --no-fund
+
+          - name: check the tag against the package version
+            run: |
+              version=$(node -p "require('./package.json').version")
+              test "$GITHUB_REF_NAME" = "v$version"
+
+          - name: check the signing secret
+            env:
+              TAURI_SIGNING_PRIVATE_KEY: >-
+                ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+            run: |
+              if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+                echo 'TAURI_SIGNING_PRIVATE_KEY is not set' >&2
+                exit 1
+              fi
 
       # The entry is generated from a template, so its validator runs before the
       # twenty-minute build. The 0.4.0 job failed here, post-build.
@@ -190,20 +210,6 @@ jobs:
           node scripts/linux-desktop.mjs
           desktop-file-validate \
             src-tauri/target/linux/com.k4nes.velox.desktop
-
-      - name: check the tag against the package version
-        run: |
-          version=$(node -p "require('./package.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
-
-      - name: check the signing secret
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo 'TAURI_SIGNING_PRIVATE_KEY is not set' >&2
-            exit 1
-          fi
 
       - name: build, sign and verify the AppImage
         env:
