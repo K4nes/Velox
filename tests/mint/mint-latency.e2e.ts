@@ -360,7 +360,7 @@ test('a second check reuses the SIWE token', async ({
     mint: 0,
     mintOk: 0,
   }
-  const clock: Clock = { startMs: 0, leadMs: 15_000, mintDelayMs: 0 }
+  const clock: Clock = { startMs: 0, leadMs: 10_000, mintDelayMs: 0 }
   await serveAuth(browser, counters)
   await serveOpenSea(browser, counters, clock)
 
@@ -391,7 +391,7 @@ test('the armed run prepares and fires near startMs', async ({
     mint: 0,
     mintOk: 0,
   }
-  const clock: Clock = { startMs: 0, leadMs: 15_000, mintDelayMs: 0 }
+  const clock: Clock = { startMs: 0, leadMs: 10_000, mintDelayMs: 0 }
   const calls = {
     block: [] as number[],
     ethCall: [] as number[],
@@ -484,7 +484,7 @@ test('a failed open-time calldata read backs off and recovers', async ({
   }
   const clock: Clock = {
     startMs: 0,
-    leadMs: 15_000,
+    leadMs: 10_000,
     mintDelayMs: 6_500,
   }
   const calls = {

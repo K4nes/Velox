@@ -31,6 +31,7 @@ const PUBLIC_LIST: ScatterList = {
 
 async function expectSummary(
   browser: Browser,
+  quantityPerWallet: string,
   totalLabel: string,
   unitPrice: string,
   totalNfts: string,
@@ -39,7 +40,7 @@ async function expectSummary(
   await expect
     .poll(() => summaryLines(browser))
     .toEqual([
-      'Quantity per Wallet: 1',
+      `Quantity per Wallet: ${quantityPerWallet}`,
       `Unit Price: ${unitPrice}`,
       `${totalLabel}: ${totalNfts}`,
       `Estimated Cost: ${estimatedCost}`,
@@ -52,13 +53,15 @@ test('the OpenSea summary names every scope and closes at 20', async ({
   screen,
 }) => {
   const folder = walletFolder('Mint Summary OpenSea')
-  const wallets = mintWallets(20, folder.id)
+  // Four wallets with a cap of five keep the total at 20 without seeding
+  // twenty rows the summary only counts.
+  const wallets = mintWallets(4, folder.id)
 
   await mockMintNetwork({
     browser,
     slug: OPENSEA_SLUG,
     wallets,
-    maxPerWallet: '1',
+    maxPerWallet: '5',
     priceWei: '10000000000000000',
   })
 
@@ -69,10 +72,11 @@ test('the OpenSea summary names every scope and closes at 20', async ({
     folder,
     `https://opensea.io/collection/${OPENSEA_SLUG}`
   )
-  await waitForEligible(screen, 20)
+  await waitForEligible(screen, 4)
   await expectSummary(
     browser,
-    'Total NFTs (20 Wallets)',
+    '5',
+    'Total NFTs (4 Wallets)',
     '0.0100 ETH',
     '20',
     '0.2000 ETH'
@@ -85,12 +89,14 @@ test('the Scatter summary names every scope and closes at 100', async ({
   screen,
 }) => {
   const folder = walletFolder('Mint Summary Scatter')
-  const wallets = mintWallets(20, folder.id)
+  const wallets = mintWallets(4, folder.id)
 
   await mockScatterNetwork({
     browser,
     slug: SCATTER_SLUG,
-    lists: [PUBLIC_LIST],
+    // 25 NFTs per unit across four wallets keeps the total at 100, and the
+    // higher unit price keeps the estimated cost at 0.2 ETH.
+    lists: [{ ...PUBLIC_LIST, unitSize: 25, price: '0.05' }],
   })
 
   await seedMintPage(app, browser, folder, wallets)
@@ -100,11 +106,12 @@ test('the Scatter summary names every scope and closes at 100', async ({
     folder,
     `https://scatter.art/c/${SCATTER_SLUG}`
   )
-  await waitForEligible(screen, 20)
+  await waitForEligible(screen, 4)
   await expectSummary(
     browser,
-    'Total NFTs (20 Wallets)',
-    '0.0100 ETH',
+    '1',
+    'Total NFTs (4 Wallets)',
+    '0.0500 ETH',
     '100',
     '0.2000 ETH'
   )
