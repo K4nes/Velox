@@ -2,10 +2,17 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { useWalletGroups } from '@/hooks/data/use-wallets'
 import { usePageStore, usePageStoreScope } from '@/hooks/use-page-store'
-import { ARM_TICK_MS, armWait } from '@/lib/mint/arm-schedule'
+import { parseEther } from 'viem'
+import { ARM_TICK_MS, armWait, fcfsTickMsFor } from '@/lib/mint/arm-schedule'
 import { mapLimit } from '@/lib/core/async'
 import { WALLET_CONCURRENCY } from '@/lib/core/concurrency'
 import { RpcConfigError } from '@/lib/chain/connections'
+import { chainSendPolicy } from '@/lib/chain/chain-policy'
+import { ChainClock } from '@/lib/chain/clock'
+import {
+  computeFireTargetMs,
+  shouldFireAtChainTime,
+} from '@/lib/chain/clock-math'
 import { checkWalletEligibility } from '@/lib/opensea/eligibility'
 import {
   acceptsTokenId,
@@ -33,14 +40,38 @@ import {
   mintQuantityFor,
   mintReadiness,
   pinnedGasLimitOf,
+  preSignMintEntries,
   prepareKeyFor,
   prepareMintEntries,
   stampTaskToken,
   stageConfirmed,
 } from '@/lib/mint/run-mint'
 import type { PreparedMint } from '@/lib/mint/run-mint'
-import { chainTime, waitForReceiptOutcome } from '@/lib/chain/tx'
-import { runApprovals } from '@/lib/mint/approve'
+import {
+  broadcastRawTransactionRace,
+  chainTime,
+  clientFor,
+  prewarmChainEndpoints,
+  readHeadFeeContext,
+  resolveSendEndpoints,
+  sendFcfsTransaction,
+  signPreparedTransaction,
+  waitForReceiptOutcome,
+} from '@/lib/chain/tx'
+import type { ReceiptOutcome, TxGas } from '@/lib/chain/tx'
+import {
+  bumpReplacementFees,
+  defaultFcfsConfig,
+  DEFAULT_SEADROP_PUBLIC_GAS_LIMIT,
+  FCFS_WALLET_CONCURRENCY,
+  planFcfsFees,
+} from '@/lib/mint/fcfs'
+import { classifyMintError } from '@/lib/mint/error-taxonomy'
+import {
+  checkAllowancesCovered,
+  preApproveAllowances,
+  runApprovals,
+} from '@/lib/mint/approve'
 import {
   applyProbeVerdicts,
   blockTimeAt,
@@ -52,6 +83,7 @@ import {
   mergeCheckedRows,
   mintableRow,
   placeholderTask,
+  probeFor,
   quantityMaxFor,
   reachedChain,
   rowsFromCheck,
@@ -99,9 +131,67 @@ const mintSlots = new Map<string, RunSlot>()
 const prepareAttemptRef = new Map<string, string>()
 const preparingRef = new Set<string>()
 const prepareTaskRef = new Map<string, Promise<void>>()
+const preSignTaskRef = new Map<string, Promise<void>>()
+const preapprovalTaskRef = new Map<string, Promise<void>>()
 const readinessFailuresRef = new Map<string, number>()
 const openCheckRef = new Map<string, { key: string; check: CheckResult }>()
 const probeEpochRef = new Map<string, number>()
+
+function gasForTask(task: Task): TxGas {
+  const gasLimitInput = Number.parseInt(task.gasLimit, 10)
+  return {
+    gasLimit:
+      Number.isFinite(gasLimitInput) && gasLimitInput > 0
+        ? BigInt(gasLimitInput)
+        : undefined,
+    maxFeePerGas: gweiToWei(task.maxFee),
+    maxPriorityFeePerGas: gweiToWei(task.priorityFee),
+  }
+}
+
+function parseSpendCapWei(value: string): bigint | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return null
+  try {
+    const wei = parseEther(trimmed)
+    return wei > 0n ? wei : null
+  } catch {
+    return null
+  }
+}
+
+function appendLogLine(log: string | undefined, line: string): string {
+  return log === undefined || log === '' ? line : `${log}\n${line}`
+}
+
+async function receiptWithinWindow(
+  chainSlug: string,
+  txHash: string,
+  timeoutMs: number,
+  shouldAbort?: () => boolean
+): Promise<'success' | 'reverted' | 'pending'> {
+  let client
+  try {
+    client = await clientFor(chainSlug)
+  } catch {
+    return 'pending'
+  }
+  const deadline = Date.now() + timeoutMs
+  while (!shouldAbort?.()) {
+    try {
+      const receipt = await client.getTransactionReceipt({
+        hash: txHash as `0x${string}`,
+      })
+      return receipt.status === 'success' ? 'success' : 'reverted'
+    } catch {
+      // Not mined yet.
+    }
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)))
+  }
+  return 'pending'
+}
 
 type BlockSample = { ms: number; at: number; chain: string }
 
@@ -136,6 +226,7 @@ type ArmWindow = { stageUuid: string; startMs: number }
 type ArmRunner = {
   tasks: () => Task[]
   prepare: (taskId: string, arm: ArmWindow) => Promise<void>
+  preSign: (taskId: string, arm: ArmWindow) => Promise<void>
   open: (taskId: string, blockMs: number) => Promise<void>
   disarm: (taskId: string, message: string) => void
 }
@@ -197,6 +288,9 @@ async function runArmLoop(
   let offsetMs: number | null = null
   let postOpenDelay = 1_000
   let openReached = false
+  let clock: ChainClock | null = null
+  let prewarmed = false
+  let presignKey: string | null = null
 
   try {
     while (!loop.cancelled) {
@@ -217,11 +311,19 @@ async function runArmLoop(
         return
       }
 
+      const isFcfs = task.mintMode === 'fcfs'
+      const fcfs = task.fcfs ?? defaultFcfsConfig()
+      const policy = chainSendPolicy(chain)
+      if (clock === null || clock.chainSlug !== chain) {
+        clock = new ChainClock(chain)
+      }
+
       if (offsetMs === null) {
         try {
           const ms = await chainTime(chain)
           if (loop.cancelled) return
           offsetMs = ms - Date.now()
+          clock.recordBlockSample(ms)
           publishChainSample({ ms, at: Date.now(), chain })
           traceMint({ kind: 'poll', taskId, chainMs: ms })
         } catch (error) {
@@ -231,7 +333,12 @@ async function runArmLoop(
         }
       }
 
-      const wait = armWait(arm.startMs - offsetMs, Date.now())
+      const tickMs = isFcfs ? fcfsTickMsFor(policy.blockTimeMs) : ARM_TICK_MS
+      const wait = isFcfs
+        ? armWait(computeFireTargetMs(arm.startMs, policy) - offsetMs, Date.now(), {
+            tickMs,
+          })
+        : armWait(arm.startMs - offsetMs, Date.now())
       // Prepare off the timer's path: the fire still happens if calldata or a
       // sign-in is slower than the remaining lead time. Once the open has
       // passed, readiness owns calldata, so a second prepare cannot race it.
@@ -250,6 +357,29 @@ async function runArmLoop(
         }
         void running.then(finished, finished)
       }
+      // Keep the send endpoints warm and ranked before the open, alongside prepare.
+      if (isFcfs && wait.prepare && !openReached && !prewarmed) {
+        prewarmed = true
+        void prewarmChainEndpoints(chain, {
+          route: fcfs.route,
+          privateRpcUrl: fcfs.privateRpcUrl,
+        }).catch(() => {})
+      }
+      // Sign the prepared batch at T-5s so T-0 only broadcasts bytes.
+      if (isFcfs && wait.tighten && !openReached && !firingRef.has(taskId)) {
+        const armKey = `${arm.stageUuid}:${arm.startMs}`
+        if (presignKey !== armKey) {
+          presignKey = armKey
+          const running = runner.preSign(taskId, arm)
+          preSignTaskRef.set(taskId, running)
+          const finished = () => {
+            if (preSignTaskRef.get(taskId) === running) {
+              preSignTaskRef.delete(taskId)
+            }
+          }
+          void running.then(finished, finished)
+        }
+      }
       if (!wait.tighten) {
         await sleep(wait.delayMs)
         continue
@@ -261,7 +391,15 @@ async function runArmLoop(
         if (loop.cancelled) return
         traceMint({ kind: 'poll', taskId, chainMs: ms })
         publishChainSample({ ms, at: Date.now(), chain })
-        if (ms >= arm.startMs) {
+        clock.recordBlockSample(ms)
+        const fire = isFcfs
+          ? shouldFireAtChainTime({
+              startMs: arm.startMs,
+              chainNowMs: clock.nowMs(),
+              policy,
+            }) && (policy.fireLeadMs === 0 ? ms >= arm.startMs : true)
+          : ms >= arm.startMs
+        if (fire) {
           openReached = true
           await runner.open(taskId, ms)
           if (loop.cancelled) return
@@ -277,7 +415,7 @@ async function runArmLoop(
         // An RPC hiccup must not disarm anything; the next tick retries.
         if (disarmOnRpcError(error)) return
       }
-      await sleep(Math.max(0, ARM_TICK_MS - (Date.now() - tickStart)))
+      await sleep(Math.max(0, tickMs - (Date.now() - tickStart)))
     }
   } finally {
     if (armLoops.get(taskId) === loop) armLoops.delete(taskId)
@@ -584,6 +722,7 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
     setPreparedMint(id, null)
     prepareAttemptRef.delete(id)
     prepareTaskRef.delete(id)
+    preSignTaskRef.delete(id)
     readinessFailuresRef.delete(id)
     openCheckRef.delete(id)
   }
@@ -963,21 +1102,25 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
       prepared ? prepared.quantityMax : task.quantityMax,
       stage
     )
-    const gasLimitInput = Number.parseInt(task.gasLimit, 10)
 
     if (quantity === null) {
       toast.error('Quantity must be at least 1')
       return
     }
 
+    const isFcfs = task.mintMode === 'fcfs'
+    const fcfsConfig = task.fcfs ?? defaultFcfsConfig()
+
     // A token-priced build states the amount to approve, and that amount can go stale
     // between the pre-open prepare and the fire. Those entries are rebuilt with the rest
-    // of the batch, so the approval always matches the mint that spends it.
+    // of the batch, so the approval always matches the mint that spends it. FCFS keeps
+    // its pre-approved entries and re-reads coverage at send time.
     const preparedEntries =
       options.preparedMint?.key === prepareKeyFor(task, quantity) &&
-      options.preparedMint.entries.every(
-        (entry) => entry.transaction.allowances.length === 0
-      )
+      (isFcfs ||
+        options.preparedMint.entries.every(
+          (entry) => entry.transaction.allowances.length === 0
+        ))
         ? new Map(
             options.preparedMint.entries.map((entry) => [
               entry.walletId,
@@ -1062,7 +1205,7 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
       // Resetting a deselected row would erase the landing that keeps its wallet
       // retired on this stage.
       const mintable = new Set(
-        (prepared?.rows ?? runs[id] ?? [])
+        (prepared?.rows ?? scoped.get().runs[id] ?? [])
           .filter(
             (row) =>
               task.wallets.includes(row.walletId) &&
@@ -1081,13 +1224,55 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
       }
       if (stopped()) return
 
-      const gas = {
-        gasLimit:
-          Number.isFinite(gasLimitInput) && gasLimitInput > 0
-            ? BigInt(gasLimitInput)
-            : undefined,
-        maxFeePerGas: gweiToWei(task.maxFee),
-        maxPriorityFeePerGas: gweiToWei(task.priorityFee),
+      const gas = gasForTask(task)
+      const fcfsPolicy = isFcfs ? chainSendPolicy(drop.chain) : null
+      let fcfsFeePlan: {
+        maxFeePerGas: bigint
+        maxPriorityFeePerGas: bigint
+      } | null = null
+      let fcfsHeadBaseFee = 0n
+      let fcfsEndpoints: string[] | undefined
+      let fcfsCapWei: bigint | null = null
+      if (isFcfs && fcfsPolicy !== null) {
+        const allPreSigned =
+          preparedEntries !== null &&
+          selected.every((wallet) => {
+            const entry = preparedEntries.get(wallet.id)
+            return (
+              entry?.signed !== undefined &&
+              entry.signed.chain === drop.chain &&
+              entry.signed.to.toLowerCase() === entry.transaction.to.toLowerCase() &&
+              entry.signed.data === entry.transaction.data &&
+              entry.signed.value === BigInt(entry.transaction.value)
+            )
+          })
+        if (allPreSigned && preparedEntries !== null) {
+          const firstSigned = preparedEntries.get(selected[0].id)?.signed
+          if (firstSigned) {
+            fcfsFeePlan = {
+              maxFeePerGas: firstSigned.maxFeePerGas,
+              maxPriorityFeePerGas: firstSigned.maxPriorityFeePerGas,
+            }
+          }
+        }
+        if (fcfsFeePlan === null) {
+          const head = await readHeadFeeContext(drop.chain)
+          if (stopped()) return
+          fcfsHeadBaseFee = head.baseFeePerGas
+          fcfsFeePlan = planFcfsFees({
+            baseFeePerGas: head.baseFeePerGas,
+            observedPriorityFee: head.maxPriorityFeePerGas,
+            ordering: fcfsPolicy.ordering,
+            config: fcfsConfig,
+            overrideMaxFee: gweiToWei(task.maxFee),
+            overridePriorityFee: gweiToWei(task.priorityFee),
+          })
+        }
+        fcfsEndpoints = await resolveSendEndpoints(drop.chain, {
+          route: fcfsConfig.route,
+          privateRpcUrl: fcfsConfig.privateRpcUrl,
+        }).catch(() => undefined)
+        fcfsCapWei = parseSpendCapWei(fcfsConfig.maxTotalSpendEth)
       }
       // The row reports progress from the first build, and every build now happens before
       // any send, so the whole batch reads Minting while its calldata is read.
@@ -1117,6 +1302,8 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
         wallets: selected,
         prepared: preparedEntries,
         isCurrent: () => !stopped(),
+        fcfs: isFcfs,
+        stage,
       })
       if (batch.refusal !== null) {
         const refusal = batch.refusal
@@ -1130,6 +1317,18 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
         }))
         toast.error(refusal)
         return
+      }
+      if (isFcfs) {
+        const pinned = pinnedGasLimitOf(task)
+        for (const [walletId, entry] of [...batch.entries]) {
+          if (entry.gasLimit !== undefined) continue
+          const gasLimit =
+            pinned ??
+            (entry.builtLocally ? DEFAULT_SEADROP_PUBLIC_GAS_LIMIT : undefined)
+          if (gasLimit !== undefined) {
+            batch.entries.set(walletId, { ...entry, gasLimit })
+          }
+        }
       }
       const calldata = batch.entries
 
@@ -1176,11 +1375,61 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
         to: `0x${string}`
         input: `0x${string}`
         value: bigint
+        gasLimit?: bigint
+        maxFeePerGas?: bigint
+        maxPriorityFeePerGas?: bigint
       }[] = []
 
-      // Two wallets at a time, handed out in wallet-list order so wallet 0 is
-      // in the first pair.
-      await mapLimit(selected, WALLET_CONCURRENCY, async (wallet) => {
+      if (isFcfs && fcfsFeePlan !== null) {
+        // A pre-approval started during prepare may still be in flight; let it
+        // finish so the send path does not run a second approval for the same wallet.
+        const pendingApproval = preapprovalTaskRef.get(id)
+        if (pendingApproval) {
+          try {
+            await pendingApproval
+          } catch {
+            // Send time falls back to runApprovals and reports the failure.
+          }
+        }
+        if (stopped()) return
+        if (fcfsCapWei !== null) {
+          let total = 0n
+          for (const wallet of selected) {
+            const entry = calldata.get(wallet.id)
+            if (!entry) continue
+            const gasLimit =
+              entry.gasLimit ??
+              pinnedGasLimitOf(task) ??
+              DEFAULT_SEADROP_PUBLIC_GAS_LIMIT
+            const fee =
+              entry.signed && entry.signed.maxFeePerGas > fcfsFeePlan.maxFeePerGas
+                ? entry.signed.maxFeePerGas
+                : fcfsFeePlan.maxFeePerGas
+            total += BigInt(entry.transaction.value) + gasLimit * fee
+          }
+          if (total > fcfsCapWei) {
+            const message =
+              'The maximum total spend exceeds the configured FCFS cap.'
+            updateRuns((current) => ({
+              ...current,
+              [id]: (current[id] ?? []).map((row) =>
+                mintable.has(row.walletId)
+                  ? { ...row, ...atStage({ status: 'failed' as const, error: message }) }
+                  : row
+              ),
+            }))
+            toast.error(message)
+            return
+          }
+        }
+      }
+
+      // Two wallets at a time in normal mode; an FCFS burst fans out to the cap
+      // so every wallet's broadcast leaves together.
+      await mapLimit(
+        selected,
+        isFcfs ? FCFS_WALLET_CONCURRENCY : WALLET_CONCURRENCY,
+        async (wallet) => {
         if (stopped()) return
         const preparedEntry = calldata.get(wallet.id)
         // No calldata means this wallet was never built, and the send path cannot build.
@@ -1197,54 +1446,142 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
         }
         let approvalLog = ''
         try {
-          // A token-priced list is granted here, inside the wallet's own turn, so the
-          // approval and the mint that spends it stay ordered. A native list pays no
-          // read and sends nothing.
-          const approval = await runApprovals({
-            wallet,
-            chainSlug: preparedEntry.transaction.chain,
-            allowances: preparedEntry.transaction.allowances,
-            gas,
-            shouldAbort: stopped,
-            onApproving: () =>
-              updateRun(wallet.id, (row) => ({
-                status: 'approving',
-                txHash: undefined,
-                chain: undefined,
-                error: undefined,
-                log: row.log,
-              })),
-          })
-          approvalLog = approval.log.join('\n')
-
-          if (approval.kind === 'failed') {
-            const stage =
-              approval.stage === 'balance' ? 'Balance check' : 'Approval'
-            updateRun(wallet.id, () => ({
-              status: 'failed',
-              error: approval.error,
-              log: appendLine(
-                approvalLog,
-                `${stage} failed: ${approval.error}`
-              ),
-            }))
-            return
+          let skipApprovals = false
+          if (isFcfs && preparedEntry.transaction.allowances.length > 0) {
+            try {
+              const covered = await checkAllowancesCovered({
+                wallet,
+                chainSlug: preparedEntry.transaction.chain,
+                allowances: preparedEntry.transaction.allowances,
+              })
+              if (covered.shortBalanceError) {
+                updateRun(wallet.id, () => ({
+                  status: 'failed',
+                  error: covered.shortBalanceError,
+                  log: appendLine(
+                    approvalLog,
+                    `Balance check failed: ${covered.shortBalanceError}`
+                  ),
+                }))
+                return
+              }
+              skipApprovals = covered.covered
+            } catch {
+              skipApprovals = false
+            }
+          } else if (isFcfs) {
+            skipApprovals = true
           }
-          if (approval.kind === 'aborted') {
-            if (approvalLog !== '') {
-              writeRun(wallet.id, () => ({
+
+          if (!skipApprovals) {
+            // A token-priced list is granted here, inside the wallet's own turn, so the
+            // approval and the mint that spends it stay ordered. A native list pays no
+            // read and sends nothing.
+            const approval = await runApprovals({
+              wallet,
+              chainSlug: preparedEntry.transaction.chain,
+              allowances: preparedEntry.transaction.allowances,
+              gas,
+              shouldAbort: stopped,
+              onApproving: () =>
+                updateRun(wallet.id, (row) => ({
+                  status: 'approving',
+                  txHash: undefined,
+                  chain: undefined,
+                  error: undefined,
+                  log: row.log,
+                })),
+            })
+            approvalLog = approval.log.join('\n')
+
+            if (approval.kind === 'failed') {
+              const stage =
+                approval.stage === 'balance' ? 'Balance check' : 'Approval'
+              updateRun(wallet.id, () => ({
                 status: 'failed',
-                error:
-                  'The run stopped after the approval; the mint was not sent.',
+                error: approval.error,
                 log: appendLine(
                   approvalLog,
-                  'Mint not sent: the run stopped after the approval.'
+                  `${stage} failed: ${approval.error}`
                 ),
+              }))
+              return
+            }
+            if (approval.kind === 'aborted') {
+              if (approvalLog !== '') {
+                writeRun(wallet.id, () => ({
+                  status: 'failed',
+                  error:
+                    'The run stopped after the approval; the mint was not sent.',
+                  log: appendLine(
+                    approvalLog,
+                    'Mint not sent: the run stopped after the approval.'
+                  ),
+                }))
+              }
+              return
+            }
+          }
+          if (stopped()) return
+
+          if (isFcfs && fcfsFeePlan !== null && fcfsPolicy !== null) {
+            const signedCandidate = preparedEntry.signed
+            const signedValid =
+              signedCandidate !== undefined &&
+              signedCandidate.chain === drop.chain &&
+              signedCandidate.to.toLowerCase() ===
+                preparedEntry.transaction.to.toLowerCase() &&
+              signedCandidate.data === preparedEntry.transaction.data &&
+              signedCandidate.value ===
+                BigInt(preparedEntry.transaction.value) &&
+              signedCandidate.maxFeePerGas >= fcfsHeadBaseFee
+            try {
+              const result = await sendFcfsTransaction({
+                wallet,
+                chainSlug: preparedEntry.transaction.chain,
+                to: preparedEntry.transaction.to as `0x${string}`,
+                data: preparedEntry.transaction.data as `0x${string}`,
+                value: BigInt(preparedEntry.transaction.value),
+                signed: signedValid ? signedCandidate : undefined,
+                gasLimit: preparedEntry.gasLimit ?? pinnedGasLimitOf(task),
+                maxFeePerGas: fcfsFeePlan.maxFeePerGas,
+                maxPriorityFeePerGas: fcfsFeePlan.maxPriorityFeePerGas,
+                route: fcfsConfig.route,
+                privateRpcUrl: fcfsConfig.privateRpcUrl,
+                endpoints: fcfsEndpoints,
+                shouldAbort: stopped,
+              })
+              writeRun(wallet.id, (row) => ({
+                status: 'broadcast',
+                txHash: result.txHash,
+                chain: result.chain,
+                mintedStages: [...row.mintedStages, liveStageUuid],
+                log: appendLine(approvalLog, `Mint ${result.txHash}.`),
+              }))
+              broadcast.push({
+                walletId: wallet.id,
+                chain: result.chain,
+                txHash: result.txHash,
+                from: result.from,
+                nonce: result.nonce,
+                to: preparedEntry.transaction.to as `0x${string}`,
+                input: preparedEntry.transaction.data as `0x${string}`,
+                value: BigInt(preparedEntry.transaction.value),
+                gasLimit: preparedEntry.gasLimit ?? result.gasLimit,
+                maxFeePerGas: result.maxFeePerGas,
+                maxPriorityFeePerGas: result.maxPriorityFeePerGas,
+              })
+            } catch (error) {
+              if (stopped()) return
+              const reason = classifyMintError(error).reason
+              updateRun(wallet.id, () => ({
+                status: 'failed',
+                error: reason,
+                log: appendLine(approvalLog, `Mint failed: ${reason}`),
               }))
             }
             return
           }
-          if (stopped()) return
 
           const result = await mintForWallet({
             wallet,
@@ -1284,7 +1621,8 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
             ),
           }))
         }
-      })
+      }
+      )
 
       // A stop ends the batch, but a row that never reached the chain must not stay
       // Minting forever. Every untouched row records why it stopped.
@@ -1308,31 +1646,17 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
 
       // Receipts are independent reads, so they can outrun the send cap. A stop does not
       // skip a read already in flight, and a read it skips says so on the row.
-      await mapLimit(broadcast, 4, async (entry) => {
-        if (stopped()) {
-          writeRun(entry.walletId, (row) => ({
-            log: appendLine(
-              row.log,
-              'Receipt not read: the run stopped after the broadcast.'
-            ),
-          }))
-          return
-        }
-        // A reorged outcome needs the nonce slot: the sender's replacement may be
-        // what actually mined, and only its receipt says whether this mint landed.
-        const outcome = await waitForReceiptOutcome(entry.chain, entry.txHash, {
-          from: entry.from,
-          nonce: entry.nonce,
-          to: entry.to,
-          input: entry.input,
-          value: entry.value,
-        })
-        writeRun(entry.walletId, (row) => {
+      const applyReceiptOutcome = (
+        walletId: string,
+        expectedHash: string,
+        outcome: ReceiptOutcome
+      ) => {
+        writeRun(walletId, (row) => {
           if (outcome.status === 'success') {
             return {
               status: 'confirmed' as const,
               txHash: outcome.txHash,
-              ...(outcome.txHash.toLowerCase() !== entry.txHash.toLowerCase()
+              ...(outcome.txHash.toLowerCase() !== expectedHash.toLowerCase()
                 ? {
                     log: appendLine(
                       row.log,
@@ -1376,6 +1700,213 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
             ),
           }
         })
+      }
+
+      if (isFcfs && fcfsFeePlan !== null && fcfsPolicy !== null) {
+        const walletsById = new Map(selected.map((wallet) => [wallet.id, wallet]))
+        const feeState = new Map<string, bigint>()
+        for (const entry of broadcast) {
+          if (entry.maxFeePerGas !== undefined) {
+            feeState.set(entry.walletId, entry.maxFeePerGas)
+          }
+        }
+        const totalMaxSpendWith = (
+          candidate?: { walletId: string; maxFeePerGas: bigint }
+        ): bigint => {
+          let total = 0n
+          for (const entry of broadcast) {
+            const fee =
+              candidate && candidate.walletId === entry.walletId
+                ? candidate.maxFeePerGas
+                : (feeState.get(entry.walletId) ?? fcfsFeePlan.maxFeePerGas)
+            const gasLimit =
+              entry.gasLimit ??
+              pinnedGasLimitOf(task) ??
+              DEFAULT_SEADROP_PUBLIC_GAS_LIMIT
+            total += entry.value + gasLimit * fee
+          }
+          return total
+        }
+        const isL1 =
+          fcfsPolicy.slug === 'ethereum' ||
+          fcfsPolicy.ordering === 'builder-market'
+        const replacementWindowMs = Math.min(
+          Math.max(fcfsPolicy.blockTimeMs * 2, 2_000),
+          isL1 ? 15_000 : 4_000
+        )
+
+        await mapLimit(broadcast, 4, async (entry) => {
+          if (stopped()) {
+            writeRun(entry.walletId, (row) => ({
+              log: appendLine(
+                row.log,
+                'Receipt not read: the run stopped after the broadcast.'
+              ),
+            }))
+            return
+          }
+          traceMint({
+            kind: 'receipt-start',
+            walletAddress: entry.from,
+            txHash: entry.txHash,
+          })
+          const wallet = walletsById.get(entry.walletId)
+          const feePlan = fcfsFeePlan
+          if (!wallet || feePlan === null) {
+            const outcome = await waitForReceiptOutcome(
+              entry.chain,
+              entry.txHash,
+              {
+                from: entry.from,
+                nonce: entry.nonce,
+                to: entry.to,
+                input: entry.input,
+                value: entry.value,
+              }
+            )
+            traceMint({
+              kind: 'receipt-end',
+              walletAddress: entry.from,
+              txHash: outcome.txHash,
+              status: outcome.status,
+            })
+            applyReceiptOutcome(entry.walletId, entry.txHash, outcome)
+            return
+          }
+          let currentHash = entry.txHash
+          let currentFees = {
+            maxFeePerGas: entry.maxFeePerGas ?? feePlan.maxFeePerGas,
+            maxPriorityFeePerGas:
+              entry.maxPriorityFeePerGas ?? feePlan.maxPriorityFeePerGas,
+          }
+          const gasLimit =
+            entry.gasLimit ??
+            pinnedGasLimitOf(task) ??
+            DEFAULT_SEADROP_PUBLIC_GAS_LIMIT
+          let outcome: ReceiptOutcome | null = null
+          let attempt = 0
+          while (!stopped()) {
+            const windowOutcome = await receiptWithinWindow(
+              entry.chain,
+              currentHash,
+              replacementWindowMs,
+              stopped
+            )
+            if (windowOutcome !== 'pending') {
+              outcome = { status: windowOutcome, txHash: currentHash }
+              break
+            }
+            if (attempt >= fcfsConfig.maxReplacements) break
+            if (stopped()) break
+            attempt += 1
+            const bumped = bumpReplacementFees(
+              currentFees,
+              fcfsConfig.bumpPct,
+              fcfsPolicy.minReplacementBumpPct
+            )
+            if (
+              fcfsCapWei !== null &&
+              totalMaxSpendWith({
+                walletId: entry.walletId,
+                maxFeePerGas: bumped.maxFeePerGas,
+              }) > fcfsCapWei
+            ) {
+              break
+            }
+            try {
+              const resigned = await signPreparedTransaction({
+                wallet,
+                chainSlug: entry.chain,
+                to: entry.to,
+                data: entry.input,
+                value: entry.value,
+                gasLimit,
+                maxFeePerGas: bumped.maxFeePerGas,
+                maxPriorityFeePerGas: bumped.maxPriorityFeePerGas,
+                nonce: entry.nonce,
+              })
+              await broadcastRawTransactionRace({
+                signed: resigned,
+                endpoints: fcfsEndpoints,
+                route: fcfsConfig.route,
+                privateRpcUrl: fcfsConfig.privateRpcUrl,
+                shouldAbort: stopped,
+              })
+              const oldTxHash = currentHash
+              currentHash = resigned.txHash
+              currentFees = bumped
+              feeState.set(entry.walletId, bumped.maxFeePerGas)
+              traceMint({
+                kind: 'replace',
+                walletAddress: entry.from,
+                nonce: entry.nonce,
+                oldTxHash,
+                newTxHash: resigned.txHash,
+                attempt,
+              })
+              writeRun(entry.walletId, (row) => ({
+                txHash: resigned.txHash,
+                log: appendLine(
+                  row.log,
+                  `Replacement #${attempt} ${resigned.txHash}.`
+                ),
+              }))
+            } catch (error) {
+              if (stopped()) break
+              const classified = classifyMintError(error)
+              if (classified.nonceTooLow || classified.alreadyKnown) break
+              break
+            }
+          }
+          if (outcome === null) {
+            if (stopped()) {
+              writeRun(entry.walletId, (row) => ({
+                log: appendLine(
+                  row.log,
+                  'Receipt not read: the run stopped after the broadcast.'
+                ),
+              }))
+              return
+            }
+            outcome = await waitForReceiptOutcome(entry.chain, currentHash, {
+              from: entry.from,
+              nonce: entry.nonce,
+              to: entry.to,
+              input: entry.input,
+              value: entry.value,
+            })
+          }
+          traceMint({
+            kind: 'receipt-end',
+            walletAddress: entry.from,
+            txHash: outcome.txHash,
+            status: outcome.status,
+          })
+          applyReceiptOutcome(entry.walletId, currentHash, outcome)
+        })
+        return
+      }
+
+      await mapLimit(broadcast, 4, async (entry) => {
+        if (stopped()) {
+          writeRun(entry.walletId, (row) => ({
+            log: appendLine(
+              row.log,
+              'Receipt not read: the run stopped after the broadcast.'
+            ),
+          }))
+          return
+        }
+        // A reorged outcome needs the nonce slot: the sender's replacement may be
+        // what actually mined, and only its receipt says whether this mint landed.
+        const outcome = await waitForReceiptOutcome(entry.chain, entry.txHash, {
+          from: entry.from,
+          nonce: entry.nonce,
+          to: entry.to,
+          input: entry.input,
+          value: entry.value,
+        })
+        applyReceiptOutcome(entry.walletId, entry.txHash, outcome)
       })
     } catch (error) {
       const message = `Mint failed — ${toMessage(error)}`
@@ -1386,24 +1917,137 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
     }
   }
 
-  function armStage() {
+  async function armStage() {
     if (!realActive || !active.drop || realActive.probing) return
-    const refusal = startRefusalFor(
-      realActive,
-      scoped.get().runs[realActive.id] ?? []
-    )
+    const id = realActive.id
+    const task = realActive
+    const drop = active.drop
+    const refusal = startRefusalFor(task, scoped.get().runs[id] ?? [])
     // An arm is a promised fire; a task that cannot start must not count down to one.
     if (refusal !== null) {
       toast.error(refusal)
       return
     }
     const stage =
-      active.drop.stages.find((entry) => entry.uuid === active.stageUuid) ?? null
+      drop.stages.find((entry) => entry.uuid === task.stageUuid) ?? null
     if (!stage?.startTime) return
     const startMs = Date.parse(stage.startTime)
     if (!Number.isFinite(startMs)) return
+
+    if (task.mintMode === 'fcfs') {
+      const rows = scoped.get().runs[id] ?? []
+      const quantity = taskQuantity(task)
+      const needed = rows
+        .filter(
+          (row) =>
+            task.wallets.includes(row.walletId) &&
+            mintableRow(row, task.stageUuid)
+        )
+        .map((row) => ({
+          row,
+          allowances: (probeFor(row, task.stageUuid)?.allowances ?? []).map(
+            (allowance) => ({
+              ...allowance,
+              amount: allowance.amount * BigInt(quantity),
+            })
+          ),
+        }))
+        .filter((entry) => entry.allowances.length > 0)
+
+      if (needed.length > 0) {
+        const wallets = await selectedWallets(task.wallets)
+        const byAddress = new Map(
+          wallets.map((wallet) => [wallet.address.toLowerCase(), wallet])
+        )
+        const gas = gasForTask(task)
+        for (const entry of needed) {
+          if (mintingRef.has(id)) return
+          const wallet = byAddress.get(entry.row.address.toLowerCase())
+          if (!wallet) continue
+          const setRow = (patch: Partial<WalletRun>) => {
+            updateRuns((current) => ({
+              ...current,
+              [id]: (current[id] ?? []).map((row) =>
+                row.walletId === entry.row.walletId
+                  ? { ...row, ...patch }
+                  : row
+              ),
+            }))
+          }
+          let coverage: { covered: boolean; shortBalanceError?: string }
+          try {
+            coverage = await checkAllowancesCovered({
+              wallet,
+              chainSlug: drop.chain,
+              allowances: entry.allowances,
+            })
+          } catch (error) {
+            const message = toMessage(error)
+            setRow({
+              status: 'failed',
+              error: message,
+              log: appendLogLine(entry.row.log, `Balance check failed: ${message}`),
+            })
+            toast.error(message)
+            return
+          }
+          if (coverage.shortBalanceError) {
+            setRow({
+              status: 'failed',
+              error: coverage.shortBalanceError,
+              log: appendLogLine(
+                entry.row.log,
+                `Balance check failed: ${coverage.shortBalanceError}`
+              ),
+            })
+            toast.error(coverage.shortBalanceError)
+            return
+          }
+          if (coverage.covered) continue
+
+          const previousStatus = entry.row.status
+          const result = await preApproveAllowances({
+            wallet,
+            chainSlug: drop.chain,
+            allowances: entry.allowances,
+            gas,
+            shouldAbort: () => false,
+            onApproving: () =>
+              setRow({ status: 'approving', error: undefined }),
+          })
+          const approvalLog = result.log.join('\n')
+          if (result.kind === 'aborted') return
+          if (result.kind === 'failed') {
+            setRow({
+              status: 'failed',
+              error: result.error,
+              log: appendLogLine(
+                entry.row.log,
+                `${approvalLog === '' ? '' : `${approvalLog}\n`}${
+                  result.stage === 'balance' ? 'Balance check' : 'Approval'
+                } failed: ${result.error}`
+              ),
+            })
+            toast.error(result.error)
+            return
+          }
+          setRow({
+            status: previousStatus === 'approving' ? 'eligible' : previousStatus,
+            error: undefined,
+            log:
+              approvalLog === ''
+                ? entry.row.log
+                : appendLogLine(entry.row.log, approvalLog),
+            ...(entry.row.probe
+              ? { probe: { ...entry.row.probe, status: 'eligible', error: undefined } }
+              : {}),
+          })
+        }
+      }
+    }
+
     setNowMs(Date.now())
-    updateTask(realActive.id, { arm: { stageUuid: stage.uuid, startMs } })
+    updateTask(id, { arm: { stageUuid: stage.uuid, startMs } })
   }
 
   function disarmStage() {
@@ -1492,10 +2136,177 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
         key: prepareKeyFor(current, quantity),
         entries,
       })
+
+      // FCFS T-30s: grant any allowance the built entries ask for now, so T-0
+      // sends no approval and waits for no approval receipt.
+      if (current.mintMode === 'fcfs') {
+        const withAllowances = entries.filter(
+          (entry) => entry.transaction.allowances.length > 0
+        )
+        if (withAllowances.length > 0) {
+          const byId = new Map(selected.map((wallet) => [wallet.id, wallet]))
+          const gas = gasForTask(current)
+          const running = (async () => {
+            for (const entry of withAllowances) {
+              const wallet = byId.get(entry.walletId)
+              if (!wallet) continue
+              const rowBefore = (scoped.get().runs[taskId] ?? []).find(
+                (row) => row.walletId === entry.walletId
+              )
+              if (!rowBefore) continue
+              const previousStatus = rowBefore.status
+              try {
+                const result = await preApproveAllowances({
+                  wallet,
+                  chainSlug: entry.transaction.chain,
+                  allowances: entry.transaction.allowances,
+                  gas,
+                  shouldAbort: () => false,
+                  onApproving: () => {
+                    if (firingRef.has(taskId)) return
+                    updateRuns((currentRuns) => ({
+                      ...currentRuns,
+                      [taskId]: (currentRuns[taskId] ?? []).map((row) =>
+                        row.walletId === entry.walletId
+                          ? {
+                              ...row,
+                              status: 'approving' as const,
+                              error: undefined,
+                            }
+                          : row
+                      ),
+                    }))
+                  },
+                })
+                const approvalLog = result.log.join('\n')
+                if (result.kind === 'ready') {
+                  updateRuns((currentRuns) => ({
+                    ...currentRuns,
+                    [taskId]: (currentRuns[taskId] ?? []).map((row) => {
+                      if (row.walletId !== entry.walletId) return row
+                      return {
+                        ...row,
+                        status:
+                          row.status === 'approving'
+                            ? previousStatus === 'approving'
+                              ? 'eligible'
+                              : previousStatus
+                            : row.status,
+                        log:
+                          approvalLog === ''
+                            ? row.log
+                            : appendLogLine(row.log, approvalLog),
+                      }
+                    }),
+                  }))
+                } else {
+                  updateRuns((currentRuns) => ({
+                    ...currentRuns,
+                    [taskId]: (currentRuns[taskId] ?? []).map((row) =>
+                      row.walletId === entry.walletId &&
+                      row.status === 'approving'
+                        ? { ...row, status: previousStatus }
+                        : row
+                    ),
+                  }))
+                }
+              } catch {
+                updateRuns((currentRuns) => ({
+                  ...currentRuns,
+                  [taskId]: (currentRuns[taskId] ?? []).map((row) =>
+                    row.walletId === entry.walletId && row.status === 'approving'
+                      ? { ...row, status: previousStatus }
+                      : row
+                  ),
+                }))
+                // Send time falls back to runApprovals and reports the failure.
+              }
+            }
+          })()
+          preapprovalTaskRef.set(taskId, running)
+          const finished = () => {
+            if (preapprovalTaskRef.get(taskId) === running) {
+              preapprovalTaskRef.delete(taskId)
+            }
+          }
+          void running.then(finished, finished)
+        }
+      }
     } catch {
       // Best-effort: openArmed and the commit rebuild what is missing.
     } finally {
       preparingRef.delete(taskId)
+    }
+  }
+
+  // T-5s: sign the prepared FCFS batch so T-0 broadcasts bytes already in memory.
+  async function preSignArmed(
+    taskId: string,
+    arm: { stageUuid: string; startMs: number }
+  ): Promise<void> {
+    if (firingRef.has(taskId)) return
+    try {
+      const pendingPrepare = prepareTaskRef.get(taskId)
+      if (pendingPrepare) await pendingPrepare
+      const pendingApproval = preapprovalTaskRef.get(taskId)
+      if (pendingApproval) {
+        try {
+          await pendingApproval
+        } catch {
+          // Best-effort: send time falls back to runApprovals.
+        }
+      }
+      const task = scoped.get().tasks.find((entry) => entry.id === taskId)
+      if (
+        !task ||
+        !task.arm ||
+        task.arm.stageUuid !== arm.stageUuid ||
+        task.arm.startMs !== arm.startMs
+      ) {
+        return
+      }
+      const prepared = preparedMintOf(taskId)
+      if (!prepared) return
+      const stage =
+        task.drop?.stages.find((entry) => entry.uuid === arm.stageUuid) ?? null
+      const quantity = mintQuantityFor(task, task.quantityMax, stage)
+      if (quantity === null) return
+      if (prepared.key !== prepareKeyFor(task, quantity)) return
+      const wallets = await listWallets()
+      const byId = new Map(wallets.map((wallet) => [wallet.id, wallet]))
+      const needed = prepared.entries
+        .map((entry) => byId.get(entry.walletId))
+        .filter((wallet): wallet is StoredWallet => wallet !== undefined)
+      if (needed.length === 0) return
+      const signedEntries = await preSignMintEntries({
+        task,
+        entries: prepared.entries,
+        wallets: needed,
+        isCurrent: () => {
+          if (firingRef.has(taskId)) return false
+          const current = scoped.get().tasks.find((entry) => entry.id === taskId)
+          return (
+            current?.arm?.stageUuid === arm.stageUuid &&
+            current?.arm?.startMs === arm.startMs
+          )
+        },
+      })
+      const current = scoped.get().tasks.find((entry) => entry.id === taskId)
+      if (
+        !current?.arm ||
+        current.arm.stageUuid !== arm.stageUuid ||
+        current.arm.startMs !== arm.startMs
+      ) {
+        return
+      }
+      const latestPrepared = preparedMintOf(taskId)
+      if (!latestPrepared || latestPrepared.key !== prepared.key) return
+      setPreparedMint(taskId, {
+        key: latestPrepared.key,
+        entries: signedEntries,
+      })
+    } catch {
+      // Best-effort: send time signs any entry that is still unsigned.
     }
   }
 
@@ -1506,6 +2317,114 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
     firingRef.add(taskId)
     const armKey = `${taskId}:${arm.stageUuid}:${arm.startMs}`
     try {
+      if (task.mintMode === 'fcfs') {
+        // Wait for an in-flight prepare and pre-sign, but skip the open-time
+        // eligibility call and stage simulation when local or signed entries exist.
+        const pendingPrepare = prepareTaskRef.get(taskId)
+        if (pendingPrepare) await pendingPrepare
+        const pendingPreSign = preSignTaskRef.get(taskId)
+        if (pendingPreSign) await pendingPreSign
+        const latest = scoped.get().tasks.find((entry) => entry.id === taskId)
+        if (!latest || latest.arm?.stageUuid !== arm.stageUuid) return
+        if (latest.status === 'running') return
+        const fcfsDrop = latest.drop
+        if (!fcfsDrop) return
+        const localStage =
+          fcfsDrop.stages.find((entry) => entry.uuid === arm.stageUuid) ?? null
+        const localEndMs = localStage?.endTime
+          ? Date.parse(localStage.endTime)
+          : NaN
+        if (localStage && Number.isFinite(localEndMs) && blockMs >= localEndMs) {
+          updateTask(taskId, { arm: null })
+          clearArmState(taskId)
+          toast.error('The scheduled stage closed before it opened.')
+          return
+        }
+        const quantity = localStage
+          ? mintQuantityFor(latest, latest.quantityMax, localStage)
+          : null
+        if (quantity === null) {
+          updateTask(taskId, { arm: null })
+          clearArmState(taskId)
+          toast.error('Quantity must be at least 1')
+          return
+        }
+        const prepared = preparedMintOf(taskId)
+        const preparedValid =
+          prepared !== undefined &&
+          prepared.key === prepareKeyFor(latest, quantity)
+        const fastEntries =
+          preparedValid &&
+          prepared !== undefined &&
+          prepared.entries.length > 0 &&
+          prepared.entries.some(
+            (entry) => entry.builtLocally === true || entry.signed !== undefined
+          )
+        if (fastEntries && latest.checked && prepared !== undefined) {
+          const snapshot = prepared
+          updateTask(taskId, { arm: null })
+          clearArmState(taskId)
+          await startMint(latest, {
+            drop: fcfsDrop,
+            stageVerified: true,
+            preparedMint: snapshot,
+          })
+          return
+        }
+
+        // No local or signed entries: fetch the drop once and let the run build
+        // every wallet's calldata in parallel; startMint reuses this copy.
+        const drop = await fetchMintDrop(fcfsDrop.source, fcfsDrop.slug)
+        const afterFetch = scoped.get().tasks.find((entry) => entry.id === taskId)
+        if (!afterFetch || afterFetch.arm?.stageUuid !== arm.stageUuid) return
+        const stage =
+          drop.stages.find((entry) => entry.uuid === arm.stageUuid) ?? null
+        const endMs = stage?.endTime ? Date.parse(stage.endTime) : NaN
+        if (!stage || (Number.isFinite(endMs) && blockMs >= endMs)) {
+          updateTask(taskId, { arm: null })
+          clearArmState(taskId)
+          toast.error('The scheduled stage closed before it opened.')
+          return
+        }
+        const active = drop.activeStage
+        const activeStart = active?.startTime ? Date.parse(active.startTime) : NaN
+        const activeEnd = active?.endTime ? Date.parse(active.endTime) : NaN
+        const activeLive =
+          active !== null &&
+          (!Number.isFinite(activeStart) || activeStart <= blockMs) &&
+          (!Number.isFinite(activeEnd) || blockMs < activeEnd)
+        if (
+          drop.source !== 'scatter' &&
+          active &&
+          active.uuid !== arm.stageUuid &&
+          activeLive
+        ) {
+          toast.error('The live stage changed. Check the collection again.')
+          return
+        }
+        if (afterFetch.status === 'running') return
+        const runQuantity = mintQuantityFor(afterFetch, afterFetch.quantityMax, stage)
+        if (runQuantity === null) {
+          updateTask(taskId, { arm: null })
+          clearArmState(taskId)
+          toast.error('Quantity must be at least 1')
+          return
+        }
+        const held = preparedMintOf(taskId)
+        const commitEntries =
+          held !== undefined && held.key === prepareKeyFor(afterFetch, runQuantity)
+            ? held
+            : undefined
+        updateTask(taskId, { arm: null })
+        clearArmState(taskId)
+        await startMint(afterFetch, {
+          drop,
+          stageVerified: true,
+          preparedMint: commitEntries,
+        })
+        return
+      }
+
       // A prepare started just before the open can still be in flight. Let it
       // settle so readiness reuses its calldata instead of fetching a second
       // copy.
@@ -1698,6 +2617,7 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
     syncArmLoops({
       tasks: () => scoped.get().tasks,
       prepare: prepareArmed,
+      preSign: preSignArmed,
       open: openArmed,
       disarm: (taskId, message) => {
         updateTask(taskId, { arm: null })

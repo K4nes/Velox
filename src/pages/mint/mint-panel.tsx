@@ -18,14 +18,18 @@ import { WalletSelect } from '@/components/wallet-select'
 import type { WalletGroup } from '@/components/wallet-select'
 import { PanelHeader } from '@/components/panel-header'
 import { SegmentedControl } from '@/components/segmented-control'
+import { chainSendPolicy } from '@/lib/chain/chain-policy'
 import { amountLabel } from '@/lib/mint/amount'
 import { allowanceAmountLabel } from '@/lib/mint/allowance'
+import { defaultFcfsConfig } from '@/lib/mint/fcfs'
+import type { FcfsConfig, FcfsRoute } from '@/lib/mint/fcfs'
 import {
   countdownLabel,
   mintModes,
   stageStatusFor,
 } from '@/lib/mint/mint-task'
 import type { Task, TaskPatch, TaskView } from '@/lib/mint/mint-task'
+import { readStoredChain } from '@/lib/wallet/wallet-model'
 import { cn } from '@/lib/utils'
 
 type MintPanelProps = {
@@ -122,6 +126,17 @@ export function MintPanel({
       !run.checkFailed &&
       stageStatusFor(run, active.stageUuid, view.stageNotOpen) === 'failed'
   ).length
+
+  const chainSlug = active.drop?.chain ?? readStoredChain() ?? 'ethereum'
+  const policy = chainSendPolicy(chainSlug)
+  const isFcfs = active.mintMode === 'fcfs'
+  const fcfs = active.fcfs ?? defaultFcfsConfig(policy.ordering)
+  const patchFcfs = (patch: Partial<FcfsConfig>) =>
+    onPatch({ fcfs: { ...fcfs, ...patch } })
+  const numberField = (raw: string, fallback: number) => {
+    const parsed = Number.parseInt(raw, 10)
+    return Number.isFinite(parsed) ? parsed : fallback
+  }
 
   const unitSize = view.mintStage?.unitSize ?? 1
   const capFact =
@@ -246,7 +261,13 @@ export function MintPanel({
                 className="text-muted-foreground hover:text-foreground gap-1.5 px-1.5"
               >
                 <SlidersHorizontal className="size-4" />
-                {active.advancedGas ? 'Hide Advanced' : 'Advanced Gas'}
+                {isFcfs
+                  ? active.advancedGas
+                    ? 'Hide FCFS Settings'
+                    : 'FCFS Settings'
+                  : active.advancedGas
+                    ? 'Hide Advanced'
+                    : 'Advanced Gas'}
               </Button>
             </CollapsibleTrigger>
           </div>
@@ -254,15 +275,23 @@ export function MintPanel({
             options={mintModes.map((mode) => ({
               value: mode.id,
               label: mode.name,
-              disabled: mode.id === 'fcfs',
-              title: mode.id === 'fcfs' ? 'Not available yet' : undefined,
             }))}
             value={active.mintMode}
-            onValueChange={(mintMode) => onPatch({ mintMode })}
+            onValueChange={(mintMode) => {
+              if (mintMode === active.mintMode) return
+              onPatch(
+                mintMode === 'fcfs'
+                  ? { mintMode, fcfs: defaultFcfsConfig(policy.ordering) }
+                  : { mintMode }
+              )
+            }}
             ariaLabelledBy="mint-mode-label"
             disabled={locked}
             fullWidth
           />
+          {isFcfs ? (
+            <p className="text-muted-foreground text-[11px]">{policy.summary}</p>
+          ) : null}
           <CollapsibleContent className="flex flex-col gap-3 [mask-image:none]! [-webkit-mask-image:none]!">
             <div className="grid grid-cols-2 gap-2 @[20rem]:grid-cols-3">
               <div className="flex flex-col gap-2">
@@ -311,12 +340,177 @@ export function MintPanel({
                 />
               </div>
             </div>
+            {isFcfs ? (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="fcfs-tip-boost" className="text-xs font-medium">
+                      Tip Boost (%)
+                    </label>
+                    <Input
+                      id="fcfs-tip-boost"
+                      type="number"
+                      min={0}
+                      step={1}
+                      placeholder="0"
+                      disabled={
+                        locked || isMinting || policy.ordering === 'arrival-fcfs'
+                      }
+                      value={fcfs.tipBoostPct}
+                      onChange={(event) =>
+                        patchFcfs({
+                          tipBoostPct: Math.max(
+                            0,
+                            numberField(event.target.value, 0)
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="fcfs-fee-blocks" className="text-xs font-medium">
+                      Fee Blocks
+                    </label>
+                    <Input
+                      id="fcfs-fee-blocks"
+                      type="number"
+                      min={1}
+                      max={12}
+                      step={1}
+                      disabled={locked || isMinting}
+                      value={fcfs.maxFeeBlocks}
+                      onChange={(event) =>
+                        patchFcfs({
+                          maxFeeBlocks: Math.min(
+                            12,
+                            Math.max(1, numberField(event.target.value, 1))
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="fcfs-bump-pct" className="text-xs font-medium">
+                      Bump (%)
+                    </label>
+                    <Input
+                      id="fcfs-bump-pct"
+                      type="number"
+                      min={10}
+                      max={100}
+                      step={1}
+                      disabled={locked || isMinting}
+                      value={fcfs.bumpPct}
+                      onChange={(event) =>
+                        patchFcfs({
+                          bumpPct: Math.min(
+                            100,
+                            Math.max(10, numberField(event.target.value, 10))
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label
+                      htmlFor="fcfs-max-replacements"
+                      className="text-xs font-medium"
+                    >
+                      Max Replacements
+                    </label>
+                    <Input
+                      id="fcfs-max-replacements"
+                      type="number"
+                      min={0}
+                      max={10}
+                      step={1}
+                      disabled={locked || isMinting}
+                      value={fcfs.maxReplacements}
+                      onChange={(event) =>
+                        patchFcfs({
+                          maxReplacements: Math.min(
+                            10,
+                            Math.max(0, numberField(event.target.value, 0))
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+                {policy.ordering === 'arrival-fcfs' ? (
+                  <p className="text-muted-foreground text-[11px]">
+                    Arrival order: extra fee does not reorder.
+                  </p>
+                ) : null}
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="fcfs-max-spend" className="text-xs font-medium">
+                    Max Spend Cap (ETH)
+                  </label>
+                  <Input
+                    id="fcfs-max-spend"
+                    inputMode="decimal"
+                    placeholder="No cap"
+                    disabled={locked || isMinting}
+                    value={fcfs.maxTotalSpendEth}
+                    onChange={(event) =>
+                      patchFcfs({ maxTotalSpendEth: event.target.value })
+                    }
+                  />
+                </div>
+                {policy.supportsPrivateRelay ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <label htmlFor="fcfs-route" className="text-xs font-medium">
+                        Route
+                      </label>
+                      <Select
+                        value={fcfs.route}
+                        onValueChange={(route) =>
+                          patchFcfs({ route: route as FcfsRoute })
+                        }
+                        disabled={locked || isMinting}
+                      >
+                        <SelectTrigger id="fcfs-route" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">Auto</SelectItem>
+                          <SelectItem value="public">Public</SelectItem>
+                          <SelectItem value="private">Private</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {fcfs.route === 'auto' || fcfs.route === 'private' ? (
+                      <div className="flex flex-col gap-2">
+                        <label
+                          htmlFor="fcfs-private-rpc"
+                          className="text-xs font-medium"
+                        >
+                          Private RPC URL
+                        </label>
+                        <Input
+                          id="fcfs-private-rpc"
+                          inputMode="url"
+                          placeholder="https://rpc.flashbots.net/fast"
+                          disabled={locked || isMinting}
+                          value={fcfs.privateRpcUrl}
+                          onChange={(event) =>
+                            patchFcfs({ privateRpcUrl: event.target.value })
+                          }
+                        />
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </CollapsibleContent>
         </Collapsible>
       </div>
 
       <div className="flex shrink-0 flex-col gap-3 border-t p-4">
         <div className="flex flex-col text-xs">
+          {isFcfs ? <SummaryLine label="Mode" value="FCFS" /> : null}
           <SummaryLine
             label="Quantity per Wallet"
             value={quantityReady ? mintQuantity : '—'}

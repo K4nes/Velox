@@ -1,6 +1,9 @@
 import type { EligibilityRow } from '@/lib/opensea/eligibility'
 import type { MintAllowance } from '@/lib/mint/allowance'
 import type { DropInfo, DropStage } from '@/lib/opensea/index'
+import { chainSendPolicy } from '@/lib/chain/chain-policy'
+import { defaultFcfsConfig, validateFcfsOverrides } from '@/lib/mint/fcfs'
+import type { FcfsConfig } from '@/lib/mint/fcfs'
 
 export const MINT_COLUMNS = ['Wallet Profile', 'Address', 'Quantity', 'Execution Status']
 
@@ -132,6 +135,7 @@ export type Task = {
   quantityMax: number
   stageUuid: string
   mintMode: MintMode
+  fcfs: FcfsConfig
   advancedGas: boolean
   gasLimit: string
   maxFee: string
@@ -208,6 +212,7 @@ export const placeholderTask: Task = {
   quantityMax: 0,
   stageUuid: '',
   mintMode: 'normal',
+  fcfs: defaultFcfsConfig(),
   advancedGas: false,
   gasLimit: '',
   maxFee: '',
@@ -263,6 +268,7 @@ export function createTask(): Task {
     quantityMax: 0,
     stageUuid: '',
     mintMode: 'normal',
+    fcfs: defaultFcfsConfig(),
     advancedGas: false,
     gasLimit: '',
     maxFee: '',
@@ -596,6 +602,41 @@ export function stageStatusFor(
   return verdict()
 }
 
+// FCFS settings that cannot be honoured, before the arm or the start. A private
+// route that the chain has no relay for would otherwise fail at broadcast time.
+function fcfsRefusalFor(task: Task): string | null {
+  const fcfs = task.fcfs ?? defaultFcfsConfig()
+  const gasRaw = task.gasLimit.trim()
+  const gasParsed = Number.parseInt(gasRaw, 10)
+  const gasLimit =
+    gasRaw === ''
+      ? undefined
+      : Number.isFinite(gasParsed)
+        ? BigInt(gasParsed)
+        : 0n
+  const maxFeeRaw = task.maxFee.trim()
+  const maxFee = maxFeeRaw === '' ? undefined : (gweiToWei(task.maxFee) ?? 0n)
+  const priorityRaw = task.priorityFee.trim()
+  const priorityFee =
+    priorityRaw === '' ? undefined : (gweiToWei(task.priorityFee) ?? -1n)
+  const override = validateFcfsOverrides({
+    maxFee,
+    priorityFee,
+    gasLimit,
+    bumpPct: fcfs.bumpPct,
+  })
+  if (override !== null) return override
+  if (fcfs.route === 'private') {
+    if (fcfs.privateRpcUrl.trim() === '') {
+      return 'A private route needs a private RPC URL.'
+    }
+    if (!chainSendPolicy(task.drop?.chain ?? '').supportsPrivateRelay) {
+      return 'The selected chain does not support a private relay route.'
+    }
+  }
+  return null
+}
+
 // A task that cannot start counts the selected rows that refuse the batch: a provider
 // block, a failed check or run, or a verdict priced for a smaller quantity than the task
 // now asks for. A row that needs approval does not count: the run grants the allowance
@@ -605,6 +646,8 @@ export function startRefusalFor(
   task: Task,
   rows: WalletRun[]
 ): string | null {
+  const fcfsRefusal =
+    task.mintMode === 'fcfs' ? fcfsRefusalFor(task) : null
   const selected = rows
     .filter((row) => task.wallets.includes(row.walletId))
     .map((row) => ({
@@ -656,7 +699,7 @@ export function startRefusalFor(
     failed === 0 &&
     stale === 0
   ) {
-    return null
+    return fcfsRefusal
   }
 
   const parts: string[] = []
@@ -685,7 +728,8 @@ export function startRefusalFor(
     tokenFailed > 0 || failed > 0 || stale > 0
       ? 'Run Check again before starting.'
       : 'Open the row log for the reason.'
-  return `${parts.join('; ')}. ${hint}`
+  const rowRefusal = `${parts.join('; ')}. ${hint}`
+  return fcfsRefusal === null ? rowRefusal : `${rowRefusal} ${fcfsRefusal}`
 }
 
 export type TaskView = {
