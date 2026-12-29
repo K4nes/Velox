@@ -127,14 +127,13 @@ Produces an unsigned Windows NSIS installer or Linux AppImage under `src-tauri/t
 
 ### Environment Variables
 
-All runtime API keys live in **Settings → Connections**. Environment variables are optional and only apply to local development, live tests, or signed desktop releases:
+All runtime API keys live in **Settings → Connections**. Environment variables are optional and only apply to local development or signed desktop releases:
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `CMC_API_KEY` | No | *(none)* | Dev-server fallback for `/api/price/eth-usdt` when no key is stored in Settings. |
 | `TAURI_SIGNING_PRIVATE_KEY` | Release only | *(none)* | Minisign private key path or contents used by `release:desktop` and `release:linux`. |
 | `VELOX_ALLOW_NON_BASELINE` | No | `0` | Set to `1` to run `release:linux` outside Ubuntu 24.04 / Debian 13 for local testing. |
-| `E2E_*` (`.env.e2e.local`) | Live tests only | *(none)* | Credentials and target slugs for `test:e2e:live` and `test:e2e:mint`. |
 
 If all environment variables are omitted, `npm run dev`, `npm run build`, and `npm run verify` still work in full; the installed desktop app reads keys exclusively from Settings.
 

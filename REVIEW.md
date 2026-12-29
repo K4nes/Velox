@@ -25,8 +25,8 @@ tooling and the Tauri commands; they are infrastructure gates, not feature tests
 
 An upstream client counts as changed behaviour: a new or edited request path under
 `src/lib/<provider>/` ships a recorded response in `tests/contract/` (written by
-`node scripts/contract-record.mjs`) or a live-lane case for that path. The mocked lane
-answers whatever path the client was written against, so a wrong one stays green in both.
+`node scripts/contract-record.mjs`). The mocked lane answers whatever path the client
+was written against, so a wrong one stays green in both.
 
 ## Settled decisions
 
@@ -62,17 +62,6 @@ calls are the only thing this suppresses.
 - In a stack of domain PRs, only the integration or release PR edits `CHANGELOG.md`.
   A slice that changes the same `### Fixed` block will conflict on the squash train,
   and the conflict resolution is not part of the change being reviewed.
-
-## Live lanes
-
-- A live case pins every input it asserts: quantity, list, chain and spender. A value read
-  from the provider is compared with the value the run used, not assumed.
-- A skip is not proof. A preflight that stops before the browser names the missing value or
-  the short balance; a case that can pass while minting nothing is a finding.
-- A live case reads the target's token standard before it asserts a balance, and refuses a
-  standard it cannot read by name.
-- A lane's env names live in `scripts/live-env.mjs`, and its npm script runs
-  `scripts/check-live-env.mjs <lane>` before the browser.
 
 ## Finding Requirements
 Every finding must:

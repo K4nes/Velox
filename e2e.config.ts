@@ -3,7 +3,7 @@ import { web } from '@e2e-dev/web'
 
 export default {
   projectId: 'velox',
-  tests: ['tests/**/*.e2e.ts', '!tests/**/live/**'],
+  tests: ['tests/**/*.e2e.ts'],
   reporters: ['list', 'junit'],
   // A retry would hide a flaky test. CI runs the same number: the config
   // overrides the runner's CI default of one.

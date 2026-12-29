@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 // Writes the response the contract test reads, with the URL that produced it
@@ -124,19 +124,19 @@ async function scatterMintRequest(base, slug, pickList, missing) {
 const FAMILIES = {
   collectionListings: {
     base: 'https://api.opensea.io/api/v2',
-    auth: 'E2E_OPEN_SEA_KEY',
+    auth: 'OPENSEA_API_KEY',
     path: (slug) => `/listings/collection/${encodeURIComponent(slug)}/all?limit=2`,
   },
   offerFulfillment: {
     base: 'https://api.opensea.io/api/v2',
-    auth: 'E2E_OPEN_SEA_KEY',
+    auth: 'OPENSEA_API_KEY',
     path: () => '/offers/fulfillment_data',
     method: 'POST',
     request: offerFulfillmentRequest,
   },
   listingActions: {
     base: 'https://api.opensea.io/api/v2',
-    auth: 'E2E_OPEN_SEA_KEY',
+    auth: 'OPENSEA_API_KEY',
     path: () => '/listings/actions',
     method: 'POST',
     request: listingActionsRequest,
@@ -225,12 +225,6 @@ if (slug === undefined || slug === '') {
   fail('Missing --slug')
 }
 
-// Git-ignored, and the only place the key is allowed to sit.
-const envFile = join(ROOT, '.env.e2e.local')
-if (existsSync(envFile)) {
-  process.loadEnvFile(envFile)
-}
-
 const { base, auth, path, method, request } = target
 const url = `${base}${path(slug)}`
 
@@ -238,7 +232,7 @@ const headers = {}
 if (auth !== undefined) {
   const key = process.env[auth]
   if (key === undefined || key === '') {
-    fail(`Missing ${auth}; put it in .env.e2e.local at the repo root`)
+    fail(`Missing ${auth} in environment`)
   }
   headers['x-api-key'] = key
 }

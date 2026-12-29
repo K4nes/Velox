@@ -5,7 +5,7 @@ request says otherwise.
 
 **Contents.** [Components](#components) · [Pages and routing](#pages-and-routing) ·
 [Editing `ui/`](#editing-ui) · [UI conventions](#ui-conventions) · [Theme](#theme) ·
-[Verification](#verification) · [E2E live data and mocks](#e2e-live-data-and-mocks)
+[Verification](#verification) · [E2E mocks and fixtures](#e2e-mocks-and-fixtures)
 
 Read the section a change touches, not the whole file. Under **UI conventions** there is one
 heading per shape: [Type scale](#type-scale), [Page shell](#page-shell),
@@ -432,18 +432,10 @@ drifting apart.
 - Do not chain `.locator()` on an e2e `Locator`. The runtime does not expose it even when
   the type says it does. Build child locators from `browser.locator(...)`.
 
-## E2E live data and mocks
+## E2E mocks and fixtures
 
-- Live E2E tests MUST take external identity from environment variables or
-  explicit test options: collection URL/slug, wallet key/address/label,
-  expected status, chain, RPC and API endpoints. Never hardcode a specific
-  drop, wallet, address, or expected status in a live test. Skip clearly when
-  the required env is absent. A live check that cannot be parameterized is a
-  one-off script, not suite material.
 - Reusable mock helpers and fixtures MUST accept the collection, slug, stage,
   address, and response values as options. A helper must not embed one fixture
   case. A deterministic test may pass specific values into those helpers; the
   specificity belongs to the test or its fixture builder, not the shared
   helper.
-- Put local env values in the ignored `.env.e2e.local`. Never commit secret
-  values; document only the variable names.

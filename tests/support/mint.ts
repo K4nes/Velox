@@ -8,41 +8,9 @@ import {
   pinWalletChain,
   openseaConnection,
   robinhoodRpc,
-  walletFolder,
-  walletRow,
 } from './data'
-import { requireEnv } from './env'
 import { seedVelox } from './seed'
 import type { FolderRow, WalletRow } from './seed'
-
-/** One stage of a `/drops/{slug}` response, as far as the mint tests read it. */
-export type DropStage = {
-  label?: string
-  start_time?: string
-  end_time?: string
-  max_per_wallet?: string
-  price?: string
-}
-
-type Drop = {
-  chain?: string
-  drop_type?: string
-  active_stage?: DropStage | null
-  stages?: DropStage[]
-}
-
-export type DropState = {
-  /** The stage OpenSea reports as active, or null when the drop is between stages. */
-  active: DropStage | null
-  /** True when `active` exists and has not ended. */
-  live: boolean
-  /** The first stage that starts after `now`, or null. */
-  future: DropStage | null
-  /** Every stage, sorted by start time: that is the order the `Stage` list shows. */
-  stages: DropStage[]
-  /** The test machine's clock when the drop was read. */
-  now: number
-}
 
 /** One request the mocked mint endpoints saw, in arrival order. A send names the
  * transaction target and its calldata, so a test can tell an approval from a mint. */
@@ -72,39 +40,9 @@ export const MINT_TEST_RPC_URL = 'https://rpc.velox.test/robinhood'
 export const MINT_TEST_CONTRACT = '0x1111111111111111111111111111111111111111'
 
 /**
- * Reads the drop over the public API with the seeded OpenSea key and sorts its
- * stages. Both mint scenarios decide from this whether they apply, so the
- * preflight runs before the browser starts a mint it cannot finish.
- */
-export async function readDrop(slug: string): Promise<DropState> {
-  const response = await fetch(`https://api.opensea.io/api/v2/drops/${slug}`, {
-    headers: { 'x-api-key': requireEnv('E2E_OPEN_SEA_KEY') },
-  })
-  expect(response.status).toBe(200)
-  const drop = (await response.json()) as Drop
-  expect(drop.drop_type).toBe('seadrop_v1_erc721')
-  expect(drop.chain).toBe('robinhood')
-
-  const stages = [...(drop.stages ?? [])].sort(
-    (a, b) => Date.parse(a.start_time ?? '') - Date.parse(b.start_time ?? ''),
-  )
-  const now = Date.now()
-  const active = drop.active_stage ?? null
-  const live = active !== null && Date.parse(active.end_time ?? '') > now
-  const future =
-    stages.find(
-      (entry) => entry.start_time !== undefined && Date.parse(entry.start_time) > now,
-    ) ?? null
-
-  return { stages, active, live, future, now }
-}
-
-/**
  * Seeds the wallets, the Robinhood RPC row and the OpenSea key, then fills the
  * mint form until `Check` produces the run rows. `status` is the row state this
- * scenario expects: `Eligible` when a stage is open, `Scheduled` otherwise. The
- * default seed is the env-supplied live wallet; a deterministic test passes its
- * own generated wallets, folder and mocked endpoints.
+ * scenario expects: `Eligible` when a stage is open, `Scheduled` otherwise.
  */
 export async function prepareMintRun(options: {
   app: WebApp
@@ -112,24 +50,13 @@ export async function prepareMintRun(options: {
   screen: Screen
   slug: string
   status: 'Eligible' | 'Scheduled'
-  folder?: FolderRow
-  wallets?: WalletRow[]
-  rpcUrl?: string
-  apiKey?: string
+  folder: FolderRow
+  wallets: WalletRow[]
+  rpcUrl: string
+  apiKey: string
   addresses?: string[]
 }): Promise<void> {
-  const { app, browser, screen, slug, status } = options
-  const folder =
-    options.folder ?? walletFolder(requireEnv('E2E_WALLET_FOLDER'))
-  const wallets =
-    options.wallets ??
-    [
-      walletRow({
-        label: requireEnv('E2E_WALLET_LABEL'),
-        privateKey: requireEnv('E2E_WALLET_KEY'),
-        folderId: folder.id,
-      }),
-    ]
+  const { app, browser, screen, slug, status, folder, wallets } = options
   const addresses = options.addresses ?? wallets.map((wallet) => wallet.address)
 
   await pinWalletChain(browser)
@@ -139,8 +66,8 @@ export async function prepareMintRun(options: {
     folders: [folder],
     wallets,
     connections: [
-      robinhoodRpc(options.rpcUrl ?? requireEnv('E2E_RH_RPC_URL')),
-      openseaConnection(options.apiKey ?? requireEnv('E2E_OPEN_SEA_KEY')),
+      robinhoodRpc(options.rpcUrl),
+      openseaConnection(options.apiKey),
     ],
   })
   await app.open('/mint/tasks')
@@ -760,38 +687,6 @@ export async function summaryLines(browser: Browser): Promise<string[]> {
 }
 
 /**
- * Picks `stage` in the `Stage` list. The options carry the drop's labels,
- * which can be blank on OpenSea, so an empty label falls back to the index in
- * the start-time-sorted list.
- */
-export async function selectMintStage(
-  screen: Screen,
-  stages: DropStage[],
-  stage: DropStage,
-): Promise<void> {
-  const label = stage.label ?? ''
-  const index = stages.findIndex(
-    (entry) =>
-      entry.start_time === stage.start_time && (entry.label ?? '') === label,
-  )
-
-  await screen.getByLabel('Stage').click()
-  if (label !== '') {
-    await screen.getByRole('option', { name: label }).click()
-  } else {
-    await screen.getByRole('option').nth(index).click()
-  }
-}
-
-/** The free Public stage sends value 0; a paid drop overrides the ceiling. */
-function maxMintValueWei(): bigint {
-  return BigInt(process.env.E2E_MAX_MINT_VALUE_WEI ?? '0')
-}
-
-/** 0.0001 ETH: several times a 100k-gas mint at a few gwei. */
-const MINT_GAS_BUFFER_WEI = 100_000_000_000_000n
-
-/**
  * Reads the mint response without deciding the route, so a surprise target or
  * price fails the test before the app signs it. `route.fetch()` keeps the real
  * request and the app still receives the provider's own body.
@@ -799,6 +694,7 @@ const MINT_GAS_BUFFER_WEI = 100_000_000_000_000n
 export async function guardMintResponse(options: {
   browser: Browser
   contract: string
+  maxValueWei?: bigint
 }): Promise<() => boolean> {
   let matched = false
   await options.browser.route(
@@ -829,7 +725,7 @@ export async function guardMintResponse(options: {
       ).toBe(contract)
 
       const value = BigInt(body.value ?? '0')
-      const cap = maxMintValueWei()
+      const cap = options.maxValueWei ?? 0n
       expect(
         value <= cap,
         `the mint costs ${value} wei; the guard allows ${cap}`,
@@ -839,43 +735,6 @@ export async function guardMintResponse(options: {
     },
   )
   return () => matched
-}
-
-/**
- * Reads the minter's balance through the seeded RPC and checks it covers the
- * stage price plus a gas buffer; the app would otherwise fail at broadcast with
- * an RPC error that reads like a test bug.
- */
-export async function assertMintFunds(options: {
-  rpcUrl: string
-  address: string
-  valueWei: bigint
-}): Promise<void> {
-  const response = await fetch(options.rpcUrl, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'eth_getBalance',
-      params: [options.address, 'latest'],
-    }),
-  })
-  const payload = (await response.json()) as {
-    result?: string
-    error?: { message?: string }
-  }
-  expect(
-    payload.error,
-    `the balance read failed: ${payload.error?.message}`,
-  ).toBeUndefined()
-
-  const balance = BigInt(payload.result ?? '0')
-  const needed = options.valueWei + MINT_GAS_BUFFER_WEI
-  expect(
-    balance >= needed,
-    `${options.address} holds ${balance} wei; the mint needs ${needed}`,
-  ).toBe(true)
 }
 
 /**
