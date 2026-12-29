@@ -41,6 +41,7 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run preview` | Serves `dist/` with the same `/api` routes. |
 | `npm run test:e2e` | Headless browser suite over `tests/**/*.e2e.ts`, mocked lane. Starts its own Vite server on a free port; no setup. |
 | `npm run verify` | The check scripts, `build`, `typecheck:test`, `lint`, `test:release` and `test:e2e` in one command. The default gate; see Verify. |
+| `npm run verify:changed` | The same gate over the files that differ from `origin/main`; the browser suite runs only the tests those files reach, and every test when a shared file changed. For local iteration; `verify` stays the gate. |
 | `npm run check:seaport` | Live read-only check of Seaport and ConduitController ABI selectors, `information()`, and `getConduit()` against every configured chain's RPC. Needs no API key or wallet. |
 | `npm run check:deps` | Classifies outdated npm dependencies into safe minor/patch, E2E harness (`0.x`), Tauri-coupled, and major holds. See `DEPS.md`. |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | The app's own commands, driven against a stub upstream in `src-tauri/tests/`. Compiles the crate, so it needs `dist/` from `npm run build`. |
@@ -65,7 +66,10 @@ Cheapest check that settles the change, in order:
 4. `npm run test:release` — the release manifest, signature and lockfile logic, the changelog
    section check, the page-state
    store and the pure formatters, in `scripts/`.
-5. `npm run test:e2e` — the whole mocked suite. While iterating, narrow it: `npx e2e run
+5. `npm run test:e2e` — the whole mocked suite. While iterating, `npm run verify:changed`
+   runs the same checks and only the browser tests the diff reaches (`scripts/changed-e2e.mjs`;
+   a shared component, support or unreached source file still runs every test). To narrow
+   further by hand: `npx e2e run
    tests/<feature>/<file>.e2e.ts` for one file, add `--grep "<title>"` for one test, and
    `--last-failed` after a red run. A full file takes minutes; a selected test takes
    seconds. The gate itself still runs the suite that covers the touched page.

@@ -19,7 +19,8 @@
     "test:release": "node --test scripts/",
     "check:seaport": "node scripts/check-seaport-abi.mjs",
     "check:deps": "node scripts/check-deps.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "verify:changed": "node scripts/verify.mjs --changed"
   },
   "dependencies": {
     "@animate-ui/react": "^2.5.2",

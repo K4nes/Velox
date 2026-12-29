@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { affectedTests } from './changed-e2e.mjs'
 
 // The cheap guard scripts run first and alone: they read files, and a red one
 // means the tree is not the one under review. Everything after them is
@@ -25,6 +26,7 @@ const STEPS = [
 const isWindows = process.platform === 'win32'
 const NPM = isWindows ? 'npm.cmd' : 'npm'
 const children = new Set()
+const changedMode = process.argv.includes('--changed')
 
 for (const check of CHECKS) {
   const result = await run(process.execPath, ['scripts/' + check], {
@@ -44,10 +46,20 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   })
 }
 
+let selected = null
+if (changedMode) {
+  selected = pickChangedTests()
+}
+
 const started = performance.now()
+const tasks = STEPS.filter((step) => step !== 'test:e2e' || selected === null || selected.length > 0)
 const results = await Promise.all(
-  STEPS.map(async (step) => {
-    const result = await run(NPM, ['run', step], { detached: true })
+  tasks.map(async (step) => {
+    const args =
+      step === 'test:e2e' && selected !== null
+        ? ['run', step, '--', ...selected]
+        : ['run', step]
+    const result = await run(NPM, args, { detached: true })
     if (result.code !== 0) stopOthers()
     return { step, ...result }
   })
@@ -63,7 +75,14 @@ if (failed) {
   process.exit(1)
 }
 
-console.log(`verify: ${STEPS.length} steps, ${seconds(performance.now() - started)}s`)
+if (selected !== null) {
+  console.log(
+    selected.length === 0
+      ? 'verify: test:e2e skipped, no test is affected'
+      : `verify: test:e2e ran ${selected.length} file(s): ${selected.join(', ')}`
+  )
+}
+console.log(`verify: ${tasks.length} steps, ${seconds(performance.now() - started)}s`)
 
 // A red step ends the run early: waiting minutes for the browser suite after
 // the typecheck already failed is the cost this gate exists to avoid. The
@@ -85,6 +104,29 @@ function stopOthers() {
         // The group already exited.
       }
     }
+  }
+}
+
+
+// Uncommitted, staged and untracked files count, so a change is judged
+// before it is committed. VELOX_CHANGED_BASE overrides the compare point.
+function pickChangedTests() {
+  const base = process.env.VELOX_CHANGED_BASE ?? 'origin/main'
+  const mergeBase = git(['merge-base', 'HEAD', base]).trim()
+  const tracked = git(['diff', '--name-only', mergeBase]).trim()
+  const untracked = git(['ls-files', '--others', '--exclude-standard']).trim()
+  const changedFiles = [tracked, untracked].filter(Boolean).join('\n').split('\n').filter(Boolean)
+  const result = affectedTests({ root: process.cwd(), changedFiles })
+  if (result.skipped) return []
+  return result.files
+}
+
+function git(args) {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (error) {
+    console.error(`verify --changed: git ${args.join(' ')} failed: ${error.message}`)
+    process.exit(1)
   }
 }
 
@@ -119,11 +161,7 @@ function report(name, result) {
   const state = result.code === 0 ? 'ok' : `failed (${result.code})`
   console.log(`\n=== ${name} ${state} in ${seconds(result.ms)}s ===`)
   const text = result.output.trimEnd()
-  if (text.length > 0 && (result.code !== 0 || name !== 'test:e2e')) {
-    console.log(text)
-  } else if (text.length > 0) {
-    console.log(text.split('\n').slice(-8).join('\n'))
-  }
+  if (text.length > 0) console.log(text)
 }
 
 function seconds(ms) {
