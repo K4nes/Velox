@@ -33,6 +33,33 @@ export function endpointTemplate(
   return (providerEndpoints[provider] ?? {})[chain] ?? ''
 }
 
+// Each provider's WebSocket host for the same project key, from its own docs.
+// A chain missing here has no provider socket and uses the chain's default.
+const providerWsEndpoints: Record<
+  RpcProvider,
+  Partial<Record<ChainSlug, string>>
+> = {
+  alchemy: {
+    ethereum: 'wss://eth-mainnet.g.alchemy.com/v2/{key}',
+    base: 'wss://base-mainnet.g.alchemy.com/v2/{key}',
+    robinhood: 'wss://robinhood-mainnet.g.alchemy.com/v2/{key}',
+    ape_chain: 'wss://apechain-mainnet.g.alchemy.com/v2/{key}',
+    ink: 'wss://ink-mainnet.g.alchemy.com/v2/{key}',
+  },
+  ankr: {
+    ethereum: 'wss://rpc.ankr.com/eth/ws/{key}',
+    base: 'wss://rpc.ankr.com/base/ws/{key}',
+    robinhood: 'wss://rpc.ankr.com/robinhood_mainnet/ws/{key}',
+  },
+}
+
+export function wsEndpointTemplate(
+  provider: RpcProvider,
+  chain: ChainSlug
+): string {
+  return (providerWsEndpoints[provider] ?? {})[chain] ?? ''
+}
+
 // The chains this provider serves on a URL the app can build.
 export function providerChains(provider: RpcProvider): Set<string> {
   return new Set(Object.keys(providerEndpoints[provider] ?? {}))
@@ -299,6 +326,90 @@ export function expandEndpoint(
   return usable.map((key) =>
     template.replaceAll('{key}', () => encodeURIComponent(key))
   )
+}
+
+export type ResolvedRpcEntry = {
+  label: string
+  provider: RpcProvider
+  url: string
+  wsUrl: string | null
+}
+
+function expandTemplate(
+  template: string,
+  credentials: readonly Credential[],
+  autoFallback: boolean
+): string[] {
+  if (template === '') return []
+  if (!template.includes('{key}')) return [template]
+  const keys = credentials
+    .map((credential) => credential.value.trim())
+    .filter((value) => value !== '')
+  const usable = autoFallback ? keys : keys.slice(0, 1)
+  return usable.map((key) =>
+    template.replaceAll('{key}', () => encodeURIComponent(key))
+  )
+}
+
+// The HTTP and WebSocket forms of the same provider, key, and chain, in the
+// same order, so a socket shares the credentials and priority of its HTTP row.
+export function pickRpcEntries(
+  all: readonly Connection[],
+  chain: string
+): ResolvedRpcEntry[] {
+  const ordered = all
+    .filter((entry): entry is RpcConnection => entry.kind === 'rpc')
+    .sort((a, b) => a.order - b.order)
+
+  const entries: ResolvedRpcEntry[] = []
+  const seen = new Set<string>()
+  for (const connection of ordered) {
+    const label = connection.name.trim() || connection.provider
+    for (const endpoint of connection.endpoints) {
+      if (
+        endpoint.chain !== chain ||
+        !endpointIsCallable(endpoint, connection.provider)
+      ) {
+        continue
+      }
+      const urls = expandEndpoint(
+        endpoint,
+        connection.credentials,
+        connection.autoFallback,
+        connection.provider
+      )
+      const wsUrls = expandTemplate(
+        wsEndpointTemplate(connection.provider, endpoint.chain),
+        connection.credentials,
+        connection.autoFallback
+      )
+      urls.forEach((url, index) => {
+        if (seen.has(url)) return
+        seen.add(url)
+        entries.push({
+          label,
+          provider: connection.provider,
+          url,
+          wsUrl: wsUrls[index] ?? null,
+        })
+      })
+    }
+  }
+  return entries
+}
+
+export function pickWsUrls(
+  all: readonly Connection[],
+  chain: string
+): { url: string; label: string }[] {
+  const urls: { url: string; label: string }[] = []
+  const seen = new Set<string>()
+  for (const entry of pickRpcEntries(all, chain)) {
+    if (entry.wsUrl === null || seen.has(entry.wsUrl)) continue
+    seen.add(entry.wsUrl)
+    urls.push({ url: entry.wsUrl, label: entry.label })
+  }
+  return urls
 }
 
 export function pickRpcUrls(all: readonly Connection[], slug: string): string[] {

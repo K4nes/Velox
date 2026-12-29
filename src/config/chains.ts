@@ -11,6 +11,8 @@ export type ChainEntry = {
   sequencerUrl?: string
   // Block or subblock websocket feed, when the chain publishes one.
   feedUrl?: string
+  // Public JSON-RPC websocket endpoint, when the chain publishes one.
+  wsUrl?: string
   explorerApi: string
   explorerUrl: string
   wrappedNative: string
@@ -24,6 +26,7 @@ export const chains = [
     currency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
     blockTimeMs: 12_000,
     rpcUrl: 'https://ethereum-rpc.publicnode.com',
+    wsUrl: 'wss://ethereum-rpc.publicnode.com',
     explorerApi: '',
     explorerUrl: 'https://etherscan.io',
     wrappedNative: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
@@ -48,6 +51,7 @@ export const chains = [
     currency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
     blockTimeMs: 200,
     rpcUrl: 'https://mainnet.base.org',
+    wsUrl: 'wss://base-rpc.publicnode.com',
     sequencerUrl: 'https://mainnet-sequencer.base.org',
     explorerApi: '',
     explorerUrl: 'https://basescan.org',
@@ -60,6 +64,7 @@ export const chains = [
     currency: { name: 'ApeCoin', symbol: 'APE', decimals: 18 },
     blockTimeMs: 250,
     rpcUrl: 'https://rpc.apechain.com/http',
+    wsUrl: 'wss://rpc.apechain.com/ws',
     explorerApi: '',
     explorerUrl: 'https://apescan.io',
     wrappedNative: '',

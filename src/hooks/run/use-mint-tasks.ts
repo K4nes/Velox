@@ -9,6 +9,8 @@ import { WALLET_CONCURRENCY } from '@/lib/core/concurrency'
 import { RpcConfigError } from '@/lib/chain/connections'
 import { chainSendPolicy } from '@/lib/chain/chain-policy'
 import { ChainClock } from '@/lib/chain/clock'
+import { subscribeChainHead } from '@/lib/chain/ws-clock'
+import { setRttChain } from '@/lib/chain/rtt-telemetry'
 import {
   computeFireTargetMs,
   shouldFireAtChainTime,
@@ -291,6 +293,8 @@ async function runArmLoop(
   let clock: ChainClock | null = null
   let prewarmed = false
   let presignKey: string | null = null
+  let wsUnsubscribe: (() => void) | null = null
+  let wsChain: string | null = null
 
   try {
     while (!loop.cancelled) {
@@ -365,6 +369,26 @@ async function runArmLoop(
           privateRpcUrl: fcfs.privateRpcUrl,
         }).catch(() => {})
       }
+      // Provider websocket heads feed the arm clock alongside HTTP polls. The
+      // poll stays as the clock of record, so a socket failure changes nothing.
+      if (isFcfs && wait.prepare && !openReached) {
+        if (wsUnsubscribe !== null && wsChain !== chain) {
+          wsUnsubscribe()
+          wsUnsubscribe = null
+          wsChain = null
+        }
+        if (wsUnsubscribe === null) {
+          wsChain = chain
+          wsUnsubscribe = subscribeChainHead({
+            chainSlug: chain,
+            onBlockTime: (chainMs) => {
+              if (loop.cancelled) return
+              clock?.recordBlockSample(chainMs)
+              publishChainSample({ ms: chainMs, at: Date.now(), chain })
+            },
+          })
+        }
+      }
       // Sign the prepared batch at T-5s so T-0 only broadcasts bytes.
       if (isFcfs && wait.tighten && !openReached && !firingRef.has(taskId)) {
         const armKey = `${arm.stageUuid}:${arm.startMs}`
@@ -418,6 +442,8 @@ async function runArmLoop(
       await sleep(Math.max(0, tickMs - (Date.now() - tickStart)))
     }
   } finally {
+    wsUnsubscribe?.()
+    wsUnsubscribe = null
     if (armLoops.get(taskId) === loop) armLoops.delete(taskId)
   }
 }
@@ -2581,6 +2607,7 @@ export function useMintTasks(store: PageStore<MintTasksState> | undefined) {
   const clockChain = active.drop?.chain ?? null
   useEffect(() => {
     if (clockChain === null) return
+    setRttChain(clockChain)
     let cancelled = false
     const sample = async () => {
       try {
