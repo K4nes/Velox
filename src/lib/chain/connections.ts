@@ -4,7 +4,9 @@ import {
   adoptStoredEndpoint,
   endpointTemplate,
   pickKeys,
+  pickRpcEntries,
   pickRpcUrls,
+  pickWsUrls,
   validateConnection,
 } from '@/lib/chain/connection-model'
 import type {
@@ -95,6 +97,93 @@ export async function resolveRpcUrls(slug: string): Promise<string[]> {
     )
   }
   return deduped
+}
+
+export type ResolvedRpcEndpoint = {
+  label: string
+  url: string
+  wsUrl: string | null
+  source: 'provider' | 'default'
+}
+
+export type WsEndpointCandidate = {
+  url: string
+  label: string
+  source: 'provider' | 'default'
+}
+
+export async function resolveRpcEntries(
+  slug: string
+): Promise<ResolvedRpcEndpoint[]> {
+  const all = await listConnections()
+  const candidates = pickRpcEntries(all, slug)
+  if (candidates.length > 0) {
+    return candidates.map((entry) => ({ ...entry, source: 'provider' as const }))
+  }
+  const stored = all.some(
+    (entry) =>
+      entry.kind === 'rpc' &&
+      entry.endpoints.some((endpoint) => endpoint.chain === slug)
+  )
+  if (stored) return []
+  const chain = chainBySlug(slug)
+  if (chain === undefined || chain.rpcUrl === '') return []
+  return [
+    {
+      label: chain.name,
+      url: chain.rpcUrl,
+      wsUrl: chain.wsUrl ?? chain.feedUrl ?? null,
+      source: 'default',
+    },
+  ]
+}
+
+export async function resolveWsUrls(
+  slug: string
+): Promise<WsEndpointCandidate[]> {
+  const entries = await resolveRpcEntries(slug)
+  if (entries.some((entry) => isLocalHost(entry.url))) return []
+
+  const candidates: WsEndpointCandidate[] = []
+  const seen = new Set<string>()
+  const push = (candidate: WsEndpointCandidate) => {
+    if (seen.has(candidate.url)) return
+    seen.add(candidate.url)
+    candidates.push(candidate)
+  }
+
+  const all = await listConnections()
+  for (const entry of pickWsUrls(all, slug)) {
+    push({ url: entry.url, label: entry.label, source: 'provider' })
+  }
+  const chain = chainBySlug(slug)
+  if (chain !== undefined) {
+    for (const url of [chain.feedUrl, chain.wsUrl]) {
+      if (url !== undefined && url !== '') {
+        push({ url, label: chain.name, source: 'default' })
+      }
+    }
+  }
+  return candidates
+}
+
+// A mock or local node owns the chain when it sits on its own host, so a socket
+// must not leave for a real provider or public feed the mock replaced.
+function isLocalHost(url: string): boolean {
+  let host: string
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return false
+  }
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.endsWith('.test') ||
+    host.endsWith('.local')
+  )
 }
 
 function normalizeConnection(value: Connection): Connection {

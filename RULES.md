@@ -349,8 +349,10 @@ Do not normalise these:
   dropping them hides a landing and re-arms the wallet on that stage. `mintableRow` retires a wallet
   for every stage in that list, since each stage carries its own cap. A row shows one attempt at a
   time: starting a new mint replaces `status` and `txHash`, but never the list.
-- `mint/tasks`: FCFS stays disabled. `Mint Mode` renders the button with `title="Not available
-  yet"` and no handler behind it. Enabling it is a feature, not a cleanup.
+- `mint/tasks`: FCFS mode is enabled and chain-aware. Switching `Mint Mode` to FCFS applies
+  chain-policy defaults (builder-market on Ethereum, priority-snapshot on Base, arrival-fcfs on
+  Robinhood/ApeChain, priority-fee on Ink), exposes FCFS fee/replacement/route controls in the
+  advanced collapsible, and displays the active chain's ordering policy line.
 - `mint/tasks`: no status line under the collection field. Tasks mint independently, so one task
   minting must never disable or explain another; check and mint failures surface as toasts, not
   as a bar under the URL. Do not reintroduce `Another task is minting` or `Drop is not minting`.

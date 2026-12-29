@@ -18,6 +18,9 @@ export type MintBuild = {
   stageUuid: string
   minter: string
   quantity: number
+  expectedStageUuid?: string
+  maxMintPrice?: string
+  skipBalanceCheck?: boolean
 }
 
 type MintProvider = {
@@ -38,8 +41,19 @@ const providers: Record<CollectionSource, MintProvider> = {
   opensea: {
     fetchDrop: getDrop,
     readEligibility: checkEligibility,
-    buildTransaction: ({ drop, minter, quantity }) =>
-      buildMintTransaction(drop.slug, minter, quantity),
+    buildTransaction: ({
+      drop,
+      minter,
+      quantity,
+      expectedStageUuid,
+      maxMintPrice,
+      skipBalanceCheck,
+    }) =>
+      buildMintTransaction(drop.slug, minter, quantity, {
+        expectedStageUuid,
+        maxMintPrice,
+        skipBalanceCheck,
+      }),
     warmAuth: async (wallet) => {
       await cachedEligibilityToken(wallet.address, () =>
         getEligibilityToken(wallet.privateKey)

@@ -133,7 +133,7 @@ is live-only.
 | `src/components/` | Components shared by several pages (`wallet-select`, `panel-header`, `collection-scan-bar`, `segmented-control`, `held-inventory-header`, `empty-state`, `body-message`, `summary-row`, `run-status-cell`, `tx-hash-link`, `token-image`, `confirm-dialog`, `reicon-frame`), plus the `dither-kit/` chart primitives and `motion/` interactions (`clipped-tabs`, `desktop-submenu`, `hold-confirm-button`, `intent-surface`). |
 | `src/lib/` | Domain logic: OpenSea, Seaport, Relay, PnL, transfer, swap, wallets, storage, clipboard. `chain/transport.ts` is the one module that picks between a `/api/*` route and an in-app command, so a caller never branches on the lane. |
 | `src/lib/navigation/` | `handoff.ts`: typed cross-route operator handoffs on React Router `location.state` under `veloxHandoff` — `Eligibility → Mint Tasks` and `Portfolio → Bulk Sell / Instant Sell / Transfer`. |
-| `src/lib/mint/` | Mint domain: amount, arm schedule, provider registry, prepared calldata, the run, and the ERC-20 allowance model in `allowance.ts`. The Scatter Check probe is `src/lib/scatter/probe.ts`, the run's approval step is `approve.ts`, and `tests/contract/scatterMintErc20.json` pins the collection as spender. |
+| `src/lib/mint/` | Mint domain: amount, arm schedule, provider registry, prepared calldata, the run, the FCFS fee plan and replacement model in `fcfs.ts`, the error taxonomy in `error-taxonomy.ts`, the OpenSea Seadrop public-mint client in `seadrop-public.ts`, and the ERC-20 allowance model in `allowance.ts`. The Scatter Check probe is `src/lib/scatter/probe.ts`, the run's approval step is `approve.ts`; FCFS pre-approves before the open, pre-signs during the armed window, and replaces stuck transactions with bumped fees. `tests/contract/scatterMintErc20.json` pins the collection as spender. |
 | `src/hooks/` | Long-running flows and their run state (scans, listings, mints, swaps), plus `use-portfolio-handoff.ts` for applying a Portfolio row-action handoff to a batch page. |
 | `src/config/` | Chains, routes, nav groups, swap assets. |
 | `tests/` | E2E suites, one folder per feature; `live/` holds the ones that need real credentials. |
@@ -191,8 +191,9 @@ holds the active chain and the card image cache only.
 in the backup file the operator exports on purpose; that file is unencrypted and carries
 provider API keys too. Provider API keys come from the browser store; the CoinMarketCap
 key may also travel to `/api/price/eth-usdt` in a header or to the `eth_usdt_price` command
-argument, and nothing else should. Do not log either kind. A new route under `server/`
-needs a reason the browser cannot handle on its own.
+argument, and nothing else should. Do not log either kind. FCFS private RPCs receive only
+signed raw transaction bytes, never private keys, provider API keys, or unsigned account
+data. A new route under `server/` needs a reason the browser cannot handle on its own.
 
 **Chains.** `src/config/chains.ts` is the chain list. A new chain needs an entry there and
 an RPC connection. Its native and wrapped swap options derive from that entry; add

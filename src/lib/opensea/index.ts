@@ -264,10 +264,21 @@ async function attempt(
   }
 
   const failure = readErrorBody(outcome.body)
+  const codes = errorCodes(outcome.body)
   throw new OpenSeaError(
     outcome.status,
-    failure.code ?? String(outcome.status),
+    failure.code ?? codes[0] ?? String(outcome.status),
     failure.message ?? `OpenSea request failed with ${outcome.status}`
+  )
+}
+
+// OpenSea states some refusals as a `codes` array with no single code field.
+function errorCodes(body: unknown): string[] {
+  if (typeof body !== 'object' || body === null) return []
+  const codes = (body as { codes?: unknown }).codes
+  if (!Array.isArray(codes)) return []
+  return codes.filter(
+    (entry): entry is string => typeof entry === 'string' && entry !== ''
   )
 }
 
@@ -617,11 +628,26 @@ export async function getEligibility(
 export async function buildMintTransaction(
   slug: string,
   minter: string,
-  quantity: number
+  quantity: number,
+  options?: {
+    expectedStageUuid?: string
+    maxMintPrice?: string
+    skipBalanceCheck?: boolean
+  }
 ): Promise<MintTransaction> {
+  const payload: Record<string, unknown> = { minter, quantity }
+  if (options?.expectedStageUuid !== undefined) {
+    payload.expected_stage_uuid = options.expectedStageUuid
+  }
+  if (options?.maxMintPrice !== undefined) {
+    payload.max_mint_price = options.maxMintPrice
+  }
+  if (options?.skipBalanceCheck !== undefined) {
+    payload.skip_balance_check = options.skipBalanceCheck
+  }
   const body = (await request(`/drops/${encodeURIComponent(slug)}/mint`, {
     method: 'POST',
-    body: JSON.stringify({ minter, quantity }),
+    body: JSON.stringify(payload),
   })) as Partial<MintTransaction> | null
 
   if (!body?.chain || !body.to || !body.data || body.value === undefined) {

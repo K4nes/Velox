@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useMatches } from 'react-router-dom'
 import { SidebarTrigger } from '@/components/ui/sidebar'
+import { HeaderRtt } from './header-rtt'
 
 type RouteHandle = { title?: string }
 
@@ -18,6 +19,9 @@ export function AppHeader() {
     <header className="flex h-12 items-center gap-2 border-b px-3">
       <SidebarTrigger />
       <span className="truncate font-heading text-sm font-semibold">{title}</span>
+      <div className="ml-auto flex items-center">
+        <HeaderRtt />
+      </div>
     </header>
   )
 }
