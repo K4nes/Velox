@@ -31,7 +31,7 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run dev` | Dev server; the only mode with hot reload and the full app. |
 | `npm run build` | `tsc -b` then `vite build`. The type-check gate. |
 | `npm run typecheck` | `tsc -b` behind the local-toolchain guard. Refuses an empty `node_modules` instead of falling back to a global `tsc`. |
-| `npm run typecheck:test` | Type-checks `tests/` and the e2e configs with `tsconfig.test.json`. |
+| `npm run typecheck:test` | Type-checks `tests/` and `e2e.config.ts` with `tsconfig.test.json`. |
 | `npm run build:desktop` | `tauri build`. Builds `dist/`, embeds it, and bundles the platform's installer: the NSIS installer under `.../bundle/nsis/` on Windows, or the AppImage under `.../bundle/appimage/` on Linux. Needs the Rust toolchain; Windows also needs the C++ build tools. |
 | `npm run release:desktop` | Windows release build: signs the NSIS installer with the updater key, writes `latest.json` beside it, and prints the commands that tag the commit and open a draft release. `-- --draft` opens that draft itself; `-- --dry-run` prints the command without building. Needs `TAURI_SIGNING_PRIVATE_KEY`; `VELOX_WIN_CERT_THUMBPRINT` and `VELOX_WIN_TIMESTAMP_URL` add Authenticode. |
 | `npm run release:linux` | Linux release build: builds and signs the AppImage, reads its `X-AppImage-Version`, verifies the signature and manifest, and writes `latest-linux.json` beside it. Refuses a build host other than Ubuntu 24.04 or Debian 13 unless `VELOX_ALLOW_NON_BASELINE=1`; `-- --dry-run` prints paths and config without building. Needs `TAURI_SIGNING_PRIVATE_KEY`. |
@@ -40,8 +40,6 @@ All wallet signing happens locally with keys from IndexedDB.
 | `npm run lint` | oxlint. |
 | `npm run preview` | Serves `dist/` with the same `/api` routes. |
 | `npm run test:e2e` | Headless browser suite over `tests/**/*.e2e.ts`, mocked lane. Starts its own Vite server on a free port; no setup. |
-| `npm run test:e2e:live` | Live lane through `e2e.live.config.ts` against real wallets, drops and providers. Loads `.env.e2e.local` and fails before the browser when a required value is missing, so a skipped lane cannot read as green. |
-| `npm run test:e2e:mint` | Live lane over `tests/mint/live` only. Loads the same file. The minting cases run only with `E2E_ALLOW_MINT=1`, because they spend gas; `scatter.e2e.ts` reads and needs no value, and `scatter-erc20.e2e.ts` also needs `E2E_SCATTER_ERC20_SLUG` and `E2E_SCATTER_ERC20_RPC_URL`, takes an optional `E2E_SCATTER_ERC20_LIST` name, and fails once the wallet already covers the allowance so a green lane cannot mean no approval was exercised. The script runs the lane preflight first, so a missing value fails before the browser. |
 | `npm run verify` | The check scripts, `build`, `typecheck:test`, `lint`, `test:release` and `test:e2e` in one command. The default gate; see Verify. |
 | `npm run check:seaport` | Live read-only check of Seaport and ConduitController ABI selectors, `information()`, and `getConduit()` against every configured chain's RPC. Needs no API key or wallet. |
 | `npm run check:deps` | Classifies outdated npm dependencies into safe minor/patch, E2E harness (`0.x`), Tauri-coupled, and major holds. See `DEPS.md`. |
@@ -98,29 +96,12 @@ build can go green against a globally installed copy while the browser lane dies
 `node_modules/.bin` holds both. Run `npm ci` once in a fresh worktree before believing any
 gate, red or green.
 
-A change to `src/lib/opensea/` or `src/lib/chain/` also runs the live lane for the folder it
-touches, and pastes the last 20 lines in the pull request body:
-
-```bash
-npx e2e run --config e2e.live.config.ts tests/portfolio/live/scan.e2e.ts
-```
-
-A change to `src/lib/scatter/` runs `npx e2e run --config e2e.live.config.ts
-tests/mint/live/scatter.e2e.ts`. It reads the live collection and needs no `E2E_*` value.
-
 A change to `src/lib/offers/`, `src/lib/listings/`, or `src/lib/opensea/seaport*.ts` runs
 `npm run check:seaport` to verify every Seaport and ConduitController selector against
-live deployed bytecode and RPCs (no `E2E_*` value needed). When an OpenSea key is set in
-`.env.e2e.local`, `node scripts/contract-record.mjs --family offerFulfillment --slug <slug>`
-and `--family listingActions --slug <slug>` record live API payloads into `tests/contract/`.
-
-CI holds no `E2E_*` secrets, so that lane cannot run there and the evidence rides in the
-pull request. The mocked lane cannot stand in for it: it answers whatever path the client
-was written against, so a wrong upstream path stays green in both.
-
-A change to `prepareMintRun` in `tests/support/mint.ts` runs `npm run test:e2e:mint`.
-The mocked `mint-parallel` suite covers its explicit-options branch; the env-seeded branch
-is live-only.
+live deployed bytecode and RPCs (no API key or wallet needed). When `OPENSEA_API_KEY` is
+set in the environment, `node scripts/contract-record.mjs --family offerFulfillment --slug
+<slug>` and `--family listingActions --slug <slug>` record live API payloads into
+`tests/contract/`.
 
 ## Layout
 
@@ -136,8 +117,8 @@ is live-only.
 | `src/lib/mint/` | Mint domain: amount, arm schedule, provider registry, prepared calldata, the run, the FCFS fee plan and replacement model in `fcfs.ts`, the error taxonomy in `error-taxonomy.ts`, the OpenSea Seadrop public-mint client in `seadrop-public.ts`, and the ERC-20 allowance model in `allowance.ts`. The Scatter Check probe is `src/lib/scatter/probe.ts`, the run's approval step is `approve.ts`; FCFS pre-approves before the open, pre-signs during the armed window, and replaces stuck transactions with bumped fees. `tests/contract/scatterMintErc20.json` pins the collection as spender. |
 | `src/hooks/` | Long-running flows and their run state (scans, listings, mints, swaps), plus `use-portfolio-handoff.ts` for applying a Portfolio row-action handoff to a batch page. |
 | `src/config/` | Chains, routes, nav groups, swap assets. |
-| `tests/` | E2E suites, one folder per feature; `live/` holds the ones that need real credentials. |
-| `tests/support/` | Shared fixtures for the browser suites: `mint.ts` (mock network and RPC, seeds, live mint prep), `data.ts` (wallets, the chain pin, connection rows), `seed.ts` (IndexedDB seed), `hold.ts` (hold-to-confirm Space-hold helper), `env.ts`. |
+| `tests/` | E2E suites, one folder per feature, plus `tests/contract/` for recorded API payload contracts. |
+| `tests/support/` | Shared fixtures for the browser suites: `mint.ts` (mock network and RPC, seeds), `data.ts` (wallets, the chain pin, connection rows), `seed.ts` (IndexedDB seed), `hold.ts` (hold-to-confirm Space-hold helper). |
 | `server/` | Vite middleware: SIWE proxy, CMC price route. |
 | `src-tauri/` | The Tauri v2 shell: `tauri.conf.json`, `tauri.linux.conf.json` (AppImage target, icons, desktop/AppStream files and the Linux updater endpoint), `linux/hicolor-index.theme`, `capabilities/default.json` (what the window may call), and `src/lib.rs` + `src/auth.rs` + `src/siwe.rs` + `src/price.rs` + `src/reply.rs`, the commands the installed app runs. `tests/` holds the stub-upstream suites. `scripts/desktop-check.mjs` checks the installed Windows app. |
 | `docs/` | Local research notes; not tracked by git. |
@@ -146,9 +127,8 @@ is live-only.
 
 Before writing or changing a browser test, read `RULES.md` § E2E assertions. One test
 asserts one thing. Put a precondition wait in a helper such as `waitForEligible`, then
-assert the subject once. Shared mint setup lives in `tests/support/mint.ts`.
-`.env.e2e.local` is git-ignored and belongs to one worktree, so a fresh worktree needs its
-own copy. The ERC-20 live target and the collection it approves are pinned in
+assert the subject once. Shared mint setup lives in `tests/support/mint.ts`. The ERC-20
+mint contract payload and the collection it approves are pinned in
 `tests/contract/scatterMintErc20.json`.
 
 ## Rules that break things if ignored

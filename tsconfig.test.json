@@ -19,5 +19,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["tests/**/*.ts", "e2e.config.ts", "e2e.live.config.ts"]
+  "include": ["tests/**/*.ts", "e2e.config.ts"]
 }

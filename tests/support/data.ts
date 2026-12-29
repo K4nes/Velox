@@ -1,4 +1,3 @@
-import './env'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import type { Browser } from '@e2e-dev/web'
 import type { FolderRow, WalletRow } from './seed'
