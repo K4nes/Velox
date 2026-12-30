@@ -8,6 +8,42 @@ come from the Conventional Commit history (`COMMIT.md`).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Added
+
+- Chain-aware FCFS mint mode (`mintMode: 'fcfs'`) with ordering policies for Ethereum,
+  Base, Robinhood, ApeChain and Ink, `ChainClock` fire timing, local public SeaDrop
+  calldata encoding with API fallback, parallel prepare/pre-sign/burst sends,
+  multi-endpoint raw transaction racing, ERC-20 pre-approval before open, same-nonce
+  fee-bumped replacements and chain-aware `MintPanel` settings ([#187]).
+- Provider-first WebSocket clock (`src/lib/chain/ws-clock.ts`) that resolves block
+  subscriptions from configured RPC providers (Alchemy, Ankr) before falling back to
+  chain defaults and HTTP polling, wires WS head updates into FCFS arming and allows
+  WS/sequencer hosts in the Tauri CSP ([#187]).
+- App Shell RPC latency indicator (`HeaderRtt`) in `AppHeader` showing live RTT
+  telemetry in a pill and popover ([#187]).
+- `npm run verify:changed` (`scripts/changed-e2e.mjs`) to run the verification gate over
+  only the browser tests reached by the diff from `origin/main` ([#189]).
+
+### Changed
+
+- `npm run verify` runs `build`, `typecheck:test`, `lint`, `test:release` and `test:e2e`
+  in parallel after the guard scripts and stops remaining steps on the first failure
+  ([#189]).
+- Split the Scatter E2E suite into four focused files (`scatter.e2e.ts`,
+  `scatter-allowance.e2e.ts`, `scatter-runtime.e2e.ts`, `scatter-task.e2e.ts`) with
+  shared helpers in `tests/support/scatter.ts`, and shortened waits in `summary.e2e.ts`
+  and `mint-latency.e2e.ts` ([#189]).
+- `.github/workflows/release.yml` runs independent Windows and Linux prep steps in
+  parallel before the build starts ([#189]).
+
+### Removed
+
+- Live E2E test suites (`tests/*/live/*.e2e.ts`), `e2e.live.config.ts` and the
+  associated live-env helper scripts (`scripts/check-live-env.mjs`,
+  `scripts/live-env.mjs`, `scripts/live-env.test.mjs`) ([#188]).
+
 ## [0.4.7] - 2026-12-28
 
 ### Added
